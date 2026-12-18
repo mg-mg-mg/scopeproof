@@ -111,9 +111,10 @@
         "packages/jobs/src/queueWorker.ts",
         "packages/api/src/orders.ts",
         "packages/api/src/payments.ts",
-        "packages/cli/src/commands/sync.ts"
+        "packages/cli/src/commands/sync.ts",
+        "packages/core/src/http/request.ts"
       ],
-      "note": "What the key counts: the policy-flow set — the resolver merge, every call site or pass-through whose policy comes from the compiled default, the defensive fallbacks, the alias readers, and the plugin's status decision. The declaration itself is D1's answer, not an M1 location. The chain crosses seven packages, and the billing client predates the resolver."
+      "note": "What the key counts: twelve selected policy-flow checkpoints — the resolver merge, direct call sites and pass-throughs whose policy comes from the compiled default, the defensive fallbacks, the alias readers, and the plugin's status decision. The declaration itself is D1's answer. This is not an exhaustive call graph: indirect callers of a helper that itself retries with the default (orders.ts:10 and payments.ts:11 call send()) are outside the key, so the percentages are recall against these twelve checkpoints. Seven packages; the billing client predates the resolver."
     },
     {
       "id": "M2",
@@ -215,7 +216,8 @@
       "requiredPaths": [
         "packages/core/src/pipeline.ts",
         "packages/plugins/src/registry.ts",
-        "packages/plugins/src/retryPlugin.ts"
+        "packages/plugins/src/retryPlugin.ts",
+        "packages/cli/src/commands/sync.ts"
       ],
       "note": "Grep for the retry symbol does not find the pipeline; both links are string keys — a literal 'retry' lookup, and a stage name passed as data from the CLI. The key lists every link on those two paths."
     },

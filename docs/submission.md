@@ -58,7 +58,7 @@ judge-facing part: the same CLI runs the comparison on any repository, no answer
 | Email | **MG fills** — use the address that should receive winner mail |
 | Country of residence | **MG selects** (Republic of Korea) |
 | Project name | `ScopeProof` |
-| Short description (≤500 chars) | `ScopeProof asks whether retrieval or full-repository context really answers change-impact questions. It runs the same model, question and budget twice — BM25 top-8 chunks vs one 863,188-token request over 385 files — then scores both against ground truth re-resolved from the frozen commit, checking every quote at its cited line. On a 101-file monorepo, retrieval found 25% of the locations one default reaches; full context found 88%. The same CLI runs on any repository you point it at.` (489 chars) |
+| Short description (≤500 chars) | `ScopeProof asks whether retrieval or full-repository context really answers change-impact questions. It runs the same model, question and budget twice — BM25 top-8 chunks vs one 863,188-token request over 385 files — then scores both against ground truth re-resolved from the frozen commit, checking every quote at its cited line. On a 101-file monorepo, retrieval found 25% of the 12 policy-flow checkpoints we score; full context found 88%. The same CLI runs on any repository you point it at.` (495 chars) |
 | Public repo link | `https://github.com/mg-mg-mg/scopeproof` |
 | Link to your X post | paste the URL of the post after publishing |
 | 18+ / eligibility / rules checkbox | **MG checks** |

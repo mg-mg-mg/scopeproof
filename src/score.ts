@@ -179,13 +179,11 @@ export function checkCitation(sources: Source[], item: AnswerItem): CitationChec
   // A quote may start on the cited line or up to two lines before it, and may run
   // up to three lines past it: models cite the first line of a statement, or a
   // sentence that wraps. Anything outside that window is an invalid citation.
+  // The window is the cited line plus the two before and three after it. Nothing else
+  // counts: a quote that merely contains the line is not evidence that the text is there.
   const window = source.lines.slice(Math.max(0, item.line - 3), Math.min(source.lines.length, item.line + 3))
   const windowText = normaliseLine(window.map((line) => line.replace(/^\s*\d+:\s?/, '')).join(' '))
-  const lineText = stripPrefix(source.lines[item.line - 1] ?? '')
   if (windowText.includes(quote)) return { valid: true, reason: 'quote found in cited window' }
-  if (quote.length >= 12 && quote.includes(lineText) && lineText.length >= 8) {
-    return { valid: true, reason: 'quote contains the cited line' }
-  }
   return { valid: false, reason: 'quote does not appear at the cited line' }
 }
 
@@ -200,18 +198,20 @@ export function score(
   const affected = dedupe([...(answer?.affected ?? []), ...(answer?.citations ?? [])])
   const citations: AnswerItem[] = []
 
+  // One-to-one: one answer location can satisfy at most one anchor, so a quote that
+  // spans two neighbouring ground-truth lines cannot earn both.
   const matchedGold = new Set<number>()
   let matchedAnswered = 0
   for (const item of affected) {
-    let hit = false
     for (let i = 0; i < gold.length; i++) {
+      if (matchedGold.has(i)) continue
       const expected = gold[i] as GoldResolution
       if (item.path === expected.path && Math.abs(item.line - expected.line) <= LINE_TOLERANCE) {
         matchedGold.add(i)
-        hit = true
+        matchedAnswered++
+        break
       }
     }
-    if (hit) matchedAnswered++
   }
 
   const goldPaths = new Set(gold.map((g) => g.path))

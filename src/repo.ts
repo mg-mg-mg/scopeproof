@@ -63,7 +63,13 @@ export interface LoadedRepo {
 
 /** True when this directory or any parent carries a .git entry. */
 export function hasGitAncestor(dir: string): boolean {
-  let current = resolve(dir)
+  // Start from the canonical path: a symlink to a checkout is still inside one.
+  let current: string
+  try {
+    current = realpathSync(dir)
+  } catch {
+    current = resolve(dir)
+  }
   for (;;) {
     if (existsSync(join(current, '.git'))) return true
     const parent = dirname(current)
@@ -79,7 +85,15 @@ export function isRemote(target: string): boolean {
 /** Strip credentials embedded in a remote URL before it is printed or stored. */
 export function redactUrl(url: string | null): string | null {
   if (url === null) return null
-  return url.replace(/\/\/[^/@\s]+@/g, '//')
+  return url
+    .replace(/\/\/[^/@\s]+@/g, '//')
+    .replace(/([?&](?:access_token|token|api_key|apikey|key|password|passwd|secret|sig|signature|credential|auth)=)[^&\s]*/gi, '$1***')
+}
+
+/** True when a URL carries credentials in its userinfo or a credential-shaped query parameter. */
+export function hasEmbeddedCredentials(url: string): boolean {
+  if (/\/\/[^/@\s]+@/.test(url)) return true
+  return /[?&](?:access_token|token|api_key|apikey|key|password|passwd|secret|sig|signature|credential|auth)=/i.test(url)
 }
 
 function stderrOf(proc: unknown): string {

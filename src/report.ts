@@ -255,6 +255,14 @@ export function render(manifest: Manifest, results: Results, demo: RepoDemo | nu
   const views = buildViews(results, manifest)
   const agg = aggregate(views)
   const generated = manifest.generatedAt.slice(0, 16).replace('T', ' ')
+  const h1 = views.find((v) => v.def.id === 'H1')
+  const h1Retrieval = pct(h1?.retrieval?.recall ?? 0)
+  const h1Full = pct(h1?.full?.recall ?? 0)
+  const citationTotals = results.records.reduce(
+    (acc, record) => ({ valid: acc.valid + (record.score?.citationsValid ?? 0), total: acc.total + (record.score?.citationsCount ?? 0) }),
+    { valid: 0, total: 0 },
+  )
+  const citationLine = `${citationTotals.valid} of ${citationTotals.total} quotes`
   const fullHonoTokens = Math.max(...views.filter((v) => v.def.corpus === 'hono').map((v) => v.full?.promptTokens ?? 0))
   const retrievalHonoTokens = Math.min(...views.filter((v) => v.def.corpus === 'hono').map((v) => v.retrieval?.promptTokens ?? 0))
 
@@ -354,7 +362,7 @@ export function render(manifest: Manifest, results: Results, demo: RepoDemo | nu
   ${metricsTable(views)}
 
   <h2>Case by case</h2>
-  <p class="lead">Every citation is checked against the frozen corpus: the quoted text must exist at (or within two lines of) the cited line — this verifies the quote, not the model's reasoning. A location inside the ±2 tolerance is tagged as such, not as an exact ground-truth match. Ground truth is stored as “the line that contains this exact string” and re-resolved on every run, so the answer key cannot drift from the code.</p>
+  <p class="lead">Every citation is checked against the frozen corpus: the quoted text must appear from two lines before the cited line to three lines after it — this verifies the quoted source text, not the model's reasoning. A location inside the ±2 tolerance is tagged as such, not as an exact ground-truth match. Ground truth is stored as “the line that contains this exact string” and re-resolved on every run, so the answer key cannot drift from the code.</p>
   ${caseDetails(views)}
 
   ${repoPanel(demo)}
@@ -366,15 +374,15 @@ export function render(manifest: Manifest, results: Results, demo: RepoDemo | nu
       <li><b>M1 answer key, 8 → 11 → 12 locations.</b> The first key listed 8 of the places the default reaches. An internal audit found three more and it became 11 (full context 93.8% → 95.5%, retrieval top-8 25.0% → 18.2%). A second independent audit found the wrapper's pass-through call (<code>withRetry.ts:42</code>), which then became 12 (full context 87.5%, retrieval top-8 25.0%, top-20 33.3%). The larger key is harder for both arms, and it flatters retrieval relative to full context.</li>
       <li><b>M4 answer key, 3 → 5 locations.</b> The same audit showed the key listed the literal registry lookup but not the caller that names the retry stage as data or the dynamic lookup that serves it. Both are now anchored (full context 80.0%, retrieval top-8 60.0%, top-20 80.0%).</li>
       <li><b>M3 anchor.</b> The plugin test anchor now points at the assertion that fails first when the budget is 0 (the stage reports <code>skipped</code>), not at the budget text checked afterwards. Recall is unchanged because both lines fall within the ±2 tolerance.</li>
-      <li><b>Citation window, widened after the first pass.</b> A quote first verified from the cited line through three lines after it; it now verifies from two lines before the cited line through three lines after, or when it contains the cited line. One published citation depends on that window: M1 retrieval repeat 1 cites <code>docs/caching.md:5</code> for text that is on line 4. The rule is applied to the stored responses, not to new ones; 338 of 339 quotes are valid, and the one failure is an H1 quote too short to check.</li>
+      <li><b>Citation window, widened after the first pass.</b> A quote first verified from the cited line through three lines after it; it now verifies from two lines before the cited line through three lines after, or when it contains the cited line. One published citation depends on that window: M1 retrieval repeat 1 cites <code>docs/caching.md:5</code> for text that is on line 4. The rule is applied to the stored responses, not to new ones; currently ${citationLine} validate, and the one failure is an H1 quote too short to check.</li>
     </ul>
     <h2>Limits of this measurement</h2>
     <ul>
       <li>Eight questions, one model, one temperature, one retrieval configuration. This is a demonstration of a method, not a survey of RAG.</li>
       <li>Retrieval is BM25 with ${manifest.retrieval.chunkTokens}-token chunks, ${manifest.retrieval.overlapTokens}-token overlap and top-8, plus one top-20 sensitivity run for each of the four controlled multi-file cases; a stronger retriever (hybrid, reranked, graph-aware) would narrow the gap and is the honest next experiment.</li>
-      <li>H1's key is eight selected checkpoints along the trace (decode, join, directory fallback, MIME, precompressed encoding, three helpers), not every line that participates in serving a file; the question asks for every participating line, so 62.5% and 100% measure those checkpoints.</li>
+      <li>H1's key is eight selected checkpoints along the trace (decode, join, directory fallback, MIME, precompressed encoding, three helpers), not every line that participates in serving a file; the question asks for every participating line, so ${h1Retrieval} and ${h1Full} measure those checkpoints.</li>
       <li>Line matching uses ±2 lines. Exact-line matching, from the same stored answers: M1 full 70.8% (87.5% tolerant), M3 retrieval top-8 70.0% (90.0%), M4 top-20 60.0% (80.0%), H2 retrieval 75.0% (100.0%); the other cases are unchanged. Exact matching narrows M1's lead, turns the H2 and M4 top-20 ties into full-context wins, and produces no retrieval win.</li>
-      <li>The controlled corpus is synthetic and its answer key is known by construction. It is a text fixture, not a runnable app: <code>packages/plugins/src/authPlugin.ts</code> imports a file the generator never wrote, so M4's registry paths are static wiring. The real-repository cases use a pinned public commit and count only the non-test modules that reference the symbol. M1 counts the policy-flow set (resolver merge, call sites and pass-throughs, defensive fallbacks, alias readers, the plugin's status decision); the declaration itself is D1's answer.</li>
+      <li>The controlled corpus is synthetic and its answer key is known by construction. It is a text fixture, not a runnable app: <code>packages/plugins/src/authPlugin.ts</code> imports a file the generator never wrote, so M4's registry paths are static wiring. The real-repository cases use a pinned public commit and count only the non-test modules that reference the symbol. M1 counts twelve selected policy-flow checkpoints (resolver merge, direct call sites and pass-throughs, defensive fallbacks, alias readers, the plugin's status decision); the declaration is D1's answer and indirect callers such as orders.ts:10 or payments.ts:11 are outside the key, so M1's figures are recall against those twelve.</li>
       <li>Two M1 entries are defensive paths that the current resolver makes unreachable at runtime; the metric is static reachability, not what executes today.</li>
       <li>A location counts as an answer whether the model put it in <code>affected</code> or in <code>citations</code>: both are checked against ground truth and against the source. Only the strict <code>affected</code> field would under-count answers that name a location once as evidence.</li>
       <li>A quote verifies when it appears in the six lines from two before the cited line to three after it, or when the quote contains the cited line (statements wrap, and models cite a statement's first line). Matching a call site uses a ±2 tolerance on its line number.</li>

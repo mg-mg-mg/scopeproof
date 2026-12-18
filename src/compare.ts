@@ -18,14 +18,14 @@
  * the same scoring code as the published benchmark.
  */
 
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import type { Stats } from 'node:fs'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { estTokens, serialize, corpusStats } from './corpus.ts'
 import { DEFAULT_TOP_K, buildIndex, retrieveFromIndex, retrievedTokens } from './retrieve.ts'
 import { checkCitation, resolveGold, score } from './score.ts'
 import type { Answer, Arm, CaseScore, GoldItem, Span } from './types.ts'
-import { DEFAULT_EXTS, DEFAULT_MAX_CHARS, DEFAULT_MAX_FILES, loadRepo, redactUrl, repoSlug } from './repo.ts'
+import { DEFAULT_EXTS, DEFAULT_MAX_CHARS, DEFAULT_MAX_FILES, hasEmbeddedCredentials, loadRepo, redactUrl, repoSlug } from './repo.ts'
 import type { RepoInfo } from './repo.ts'
 import { ask, isStrictJson, messages } from './run.ts'
 import { parseAnswer, round4 } from './score.ts'
@@ -243,7 +243,7 @@ export function parseRepoArgs(argv: string[]): RepoOptions {
   if (!repo) throw new Error(`--repo is required\n\n${USAGE}`)
   // A URL with credentials would be printed by the runner, stored in the clone's remote
   // and echoed back on failure. Use a credential helper instead.
-  if (/\/\/[^/@\s]+@/.test(repo)) {
+  if (hasEmbeddedCredentials(repo)) {
     throw new Error('--repo must not embed credentials; configure a git credential helper or use an unauthenticated URL')
   }
   const question = values.get('question')?.trim()
@@ -560,8 +560,18 @@ export async function compareRepo(options: RepoOptions): Promise<RepoComparison>
   const outDir = assertSafeOut(options.out ?? join('out', repoSlug(info)), [info.path])
   // Say it before the first request, not after: the context leaves this machine.
   for (const warning of allWarnings) console.log(`warning: ${warning}`)
-  // Create the destination before spending anything, so an unusable path fails now.
-  if (!options.dryRun) mkdirSync(outDir, { recursive: true })
+  // Create the destination and prove it is writable before spending anything.
+  if (!options.dryRun) {
+    mkdirSync(outDir, { recursive: true })
+    const probe = join(outDir, `.scopeproof-probe-${process.pid}`)
+    try {
+      writeFileSync(probe, 'ok', { flag: 'wx' })
+    } catch (error) {
+      throw new Error(`--out ${outDir} is not writable: ${(error as Error).message}`)
+    } finally {
+      rmSync(probe, { force: true })
+    }
+  }
 
   const index = buildIndex(sources)
   const hits = retrieveFromIndex(index, options.question, options.topK)

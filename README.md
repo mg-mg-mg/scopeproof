@@ -34,8 +34,11 @@ extension-filtered corpus in one request.
 What the numbers say, including the parts that do not flatter the headline:
 
 - **Cross-package inheritance is where retrieval breaks.** In M1 the retry default reaches
-  twelve ground-truth locations across seven packages, two of them through a compatibility
-  alias and one through a plugin registry. At top-8 the retriever saw 3 of the 12 and never
+  twelve scored checkpoints across seven packages, two of them through a compatibility alias and
+  one through a plugin registry. They are a selected policy-flow set, not an exhaustive call graph:
+  indirect callers of a helper that retries with the default (`orders.ts:10`, `payments.ts:11`) are
+  outside the key, which is why the figures are recall against the twelve, not against every
+  operation that stops retrying. At top-8 the retriever saw 3 of the 12 and never
   saw 9; at top-20, with 2.1× the context, only 5 of the 12 were in the retrieved context at
   all (4 were answered). Full context found 10.5 of 12 on average (one run 11/12, one 10/12).
   The key counts the policy-flow set — resolver merge, call sites and pass-throughs, defensive
@@ -46,7 +49,7 @@ What the numbers say, including the parts that do not flatter the headline:
   top-20 on M4. It needs **17× less input** on the controlled corpus (2.0k vs 33.6k prompt
   tokens per question) and **146× less** on the real repository (5.9k vs 863k per question;
   H1 alone is 166×).
-- **Precision is modest for both arms** (15–83%). Both models over-cite, and the arm that sees
+- **Precision is modest for both arms** (7–80%). Both models over-cite, and the arm that sees
   more code names more locations. That is reported rather than hidden: see the precision column
   in the [report](report/index.html).
 - **One request, 863,188 prompt tokens.** The hono runs put 385 files (2.48M characters) in a

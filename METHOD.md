@@ -63,10 +63,12 @@ depends on our judgement of what "should" break.
   first when the budget is 0; recall did not change because both lines fall inside the ±2 tolerance.
   Every score was recomputed from the stored responses with `bun run rescore`; no model call was
   repeated. Both rounds are in the repository history and on the report page.
-- **Inclusion rule for a key.** M1 counts the **policy-flow set**: the resolver merge, every call
-  site or pass-through whose policy comes from the compiled default, the defensive fallbacks, the
-  alias readers, and the plugin's status decision. The declaration itself is D1's answer, not an M1
-  location. Two entries (the plugin's alias fallback and the wrapper's `?? DEFAULT_RETRY_COUNT`) are
+- **Inclusion rule for a key.** M1 counts twelve **selected policy-flow checkpoints**: the resolver
+  merge, direct call sites and pass-throughs whose policy comes from the compiled default, the
+  defensive fallbacks, the alias readers, and the plugin's status decision. The declaration itself is
+  D1's answer. The set is not an exhaustive call graph — indirect callers of a helper that retries
+  with the default (`orders.ts:10`, `payments.ts:11` call `send()`) are outside it — so every M1
+  percentage is recall against these twelve. Two entries (the plugin's alias fallback and the wrapper's `?? DEFAULT_RETRY_COUNT`) are
   static references that the current resolver makes unreachable at runtime; they are kept because
   the question is what a change reaches, not what executes today. The synthetic corpus is a text
   fixture, not a runnable app: `packages/plugins/src/authPlugin.ts` imports a file the generator
