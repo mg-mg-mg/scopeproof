@@ -67,6 +67,50 @@
     "quotesInvalid": 0,
     "parsed": true,
     "finishReason": "stop",
+    "verified": [
+      {
+        "path": "lib/application.js",
+        "line": 371,
+        "quote": "      this.set('trust proxy fn', compileTrust(val));",
+        "why": "This derives the trust function from the 'trust proxy' setting value."
+      },
+      {
+        "path": "lib/request.js",
+        "line": 341,
+        "quote": "  var trust = this.app.get('trust proxy fn');",
+        "why": "req.ip uses the derived trust function when resolving the remote address."
+      },
+      {
+        "path": "lib/request.js",
+        "line": 358,
+        "quote": "  var trust = this.app.get('trust proxy fn');",
+        "why": "req.ips uses the derived trust function when collecting proxy addresses."
+      },
+      {
+        "path": "lib/request.js",
+        "line": 419,
+        "quote": "  var trust = this.app.get('trust proxy fn');",
+        "why": "req.host uses the derived trust function to decide whether X-Forwarded-Host is trusted."
+      },
+      {
+        "path": "lib/application.js",
+        "line": 370,
+        "quote": "    case 'trust proxy':",
+        "why": "This is the switch branch that handles the setting."
+      },
+      {
+        "path": "test/config.js",
+        "line": 109,
+        "quote": "        app.set('trust proxy', fn);",
+        "why": "The tests exercise setting a custom trust proxy function."
+      },
+      {
+        "path": "test/config.js",
+        "line": 115,
+        "quote": "        assert.equal(blog.get('trust proxy'), fn);",
+        "why": "The tests show mounted apps inherit the trust proxy setting."
+      }
+    ],
     "raw": "{\"answer\":\"In the provided source, the 'trust proxy' value is consumed by app.set(), which compiles it into 'trust proxy fn'; req.ip, req.ips, and req.host then read that derived function. A different default would therefore change the compiled trust function from compileTrust and alter proxy-address trust for req.ip/req.ips and whether req.host trusts X-Forwarded-Host. No other production read of 'trust proxy' appears in the provided context.\",\"affected\":[{\"path\":\"lib/application.js\",\"line\":371,\"quote\":\"      this.set('trust proxy fn', compileTrust(val));\",\"why\":\"This derives the trust function from the 'trust proxy' setting value.\"},{\"path\":\"lib/request.js\",\"line\":341,\"quote\":\"  var trust = this.app.get('trust proxy fn');\",\"why\":\"req.ip uses the derived trust function when resolving the remote address.\"},{\"path\":\"lib/request.js\",\"line\":358,\"quote\":\"  var trust = this.app.get('trust proxy fn');\",\"why\":\"req.ips uses the derived trust function when collecting proxy addresses.\"},{\"path\":\"lib/request.js\",\"line\":419,\"quote\":\"  var trust = this.app.get('trust proxy fn');\",\"why\":\"req.host uses the derived trust function to decide whether X-Forwarded-Host is trusted.\"}],\"citations\":[{\"path\":\"lib/application.js\",\"line\":370,\"quote\":\"    case 'trust proxy':\",\"why\":\"This is the switch branch that handles the setting.\"},{\"path\":\"test/config.js\",\"line\":109,\"quote\":\"        app.set('trust proxy', fn);\",\"why\":\"The tests exercise setting a custom trust proxy function.\"},{\"path\":\"test/config.js\",\"line\":115,\"quote\":\"        assert.equal(blog.get('trust proxy'), fn);\",\"why\":\"The tests show mounted apps inherit the trust proxy setting.\"}]}"
   },
   "full": {
@@ -78,6 +122,74 @@
     "quotesInvalid": 0,
     "parsed": true,
     "finishReason": "stop",
+    "verified": [
+      {
+        "path": "lib/application.js",
+        "line": 99,
+        "quote": "  this.set('trust proxy', false);",
+        "why": "This is where the default 'trust proxy' value is established for every app."
+      },
+      {
+        "path": "lib/application.js",
+        "line": 111,
+        "quote": "    if (this.settings[trustProxyDefaultSymbol] === true",
+        "why": "Mounted apps check this marker before inheriting the parent's trust-proxy function."
+      },
+      {
+        "path": "lib/application.js",
+        "line": 371,
+        "quote": "      this.set('trust proxy fn', compileTrust(val));",
+        "why": "This compiles any configured 'trust proxy' value into the function the request getters use."
+      },
+      {
+        "path": "lib/request.js",
+        "line": 301,
+        "quote": "  var trust = this.app.get('trust proxy fn');",
+        "why": "req.protocol reads the compiled trust function before honoring X-Forwarded-Proto."
+      },
+      {
+        "path": "lib/request.js",
+        "line": 341,
+        "quote": "  var trust = this.app.get('trust proxy fn');",
+        "why": "req.ip reads the compiled trust function to decide the client address."
+      },
+      {
+        "path": "lib/request.js",
+        "line": 358,
+        "quote": "  var trust = this.app.get('trust proxy fn');",
+        "why": "req.ips reads the compiled trust function to build the trusted proxy chain."
+      },
+      {
+        "path": "lib/request.js",
+        "line": 419,
+        "quote": "  var trust = this.app.get('trust proxy fn');",
+        "why": "req.host reads the compiled trust function before honoring X-Forwarded-Host."
+      },
+      {
+        "path": "lib/request.js",
+        "line": 303,
+        "quote": "  if (!trust(this.socket.remoteAddress, 0)) {",
+        "why": "Shows the trust function gating X-Forwarded-Proto handling in req.protocol."
+      },
+      {
+        "path": "lib/request.js",
+        "line": 342,
+        "quote": "  return proxyaddr(this, trust);",
+        "why": "Shows the trust function feeding proxy-addr for req.ip."
+      },
+      {
+        "path": "lib/request.js",
+        "line": 359,
+        "quote": "  var addrs = proxyaddr.all(this, trust);",
+        "why": "Shows the trust function feeding proxy-addr for req.ips."
+      },
+      {
+        "path": "lib/request.js",
+        "line": 422,
+        "quote": "  if (!val || !trust(this.socket.remoteAddress, 0)) {",
+        "why": "Shows the trust function gating X-Forwarded-Host handling in req.host."
+      }
+    ],
     "raw": "{\"answer\":\"The 'trust proxy' setting is compiled in app.set into 'trust proxy fn' and read by the request getters for protocol, ip, ips, and host; secure, hostname, and subdomains derive from those getters. Its default is false (set in defaultConfiguration), so if the default were true or otherwise permissive, every request would trust X-Forwarded-Proto, X-Forwarded-For, and X-Forwarded-Host from any peer, changing req.protocol/secure, req.ip/ips, req.host/hostname, and req.subdomains. Mounted child apps would also inherit the parent's trust function unless they override it.\",\"affected\":[{\"path\":\"lib/application.js\",\"line\":99,\"quote\":\"  this.set('trust proxy', false);\",\"why\":\"This is where the default 'trust proxy' value is established for every app.\"},{\"path\":\"lib/application.js\",\"line\":111,\"quote\":\"    if (this.settings[trustProxyDefaultSymbol] === true\",\"why\":\"Mounted apps check this marker before inheriting the parent's trust-proxy function.\"},{\"path\":\"lib/application.js\",\"line\":371,\"quote\":\"      this.set('trust proxy fn', compileTrust(val));\",\"why\":\"This compiles any configured 'trust proxy' value into the function the request getters use.\"},{\"path\":\"lib/request.js\",\"line\":301,\"quote\":\"  var trust = this.app.get('trust proxy fn');\",\"why\":\"req.protocol reads the compiled trust function before honoring X-Forwarded-Proto.\"},{\"path\":\"lib/request.js\",\"line\":341,\"quote\":\"  var trust = this.app.get('trust proxy fn');\",\"why\":\"req.ip reads the compiled trust function to decide the client address.\"},{\"path\":\"lib/request.js\",\"line\":358,\"quote\":\"  var trust = this.app.get('trust proxy fn');\",\"why\":\"req.ips reads the compiled trust function to build the trusted proxy chain.\"},{\"path\":\"lib/request.js\",\"line\":419,\"quote\":\"  var trust = this.app.get('trust proxy fn');\",\"why\":\"req.host reads the compiled trust function before honoring X-Forwarded-Host.\"}],\"citations\":[{\"path\":\"lib/request.js\",\"line\":303,\"quote\":\"  if (!trust(this.socket.remoteAddress, 0)) {\",\"why\":\"Shows the trust function gating X-Forwarded-Proto handling in req.protocol.\"},{\"path\":\"lib/request.js\",\"line\":342,\"quote\":\"  return proxyaddr(this, trust);\",\"why\":\"Shows the trust function feeding proxy-addr for req.ip.\"},{\"path\":\"lib/request.js\",\"line\":359,\"quote\":\"  var addrs = proxyaddr.all(this, trust);\",\"why\":\"Shows the trust function feeding proxy-addr for req.ips.\"},{\"path\":\"lib/request.js\",\"line\":422,\"quote\":\"  if (!val || !trust(this.socket.remoteAddress, 0)) {\",\"why\":\"Shows the trust function gating X-Forwarded-Host handling in req.host.\"}]}"
   },
   "coverage": {
@@ -117,5 +229,5 @@
     "fullOnly": 7
   },
   "costRatio": 26.538,
-  "note": "Raw responses are stored so coverage can be recomputed without calling the model. Reference set: verified locations in the full-context answer; a location counts as seen only if a retrieved span contains it."
+  "note": "verified = locations in the arm answer whose quote exists at the cited line; spans = the chunks the retrieval arm received. Coverage counts a verified full-context location as seen only if a span contains it, so both can be recomputed without calling the model."
 }

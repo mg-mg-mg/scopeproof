@@ -52,10 +52,14 @@ describe('published benchmark integrity', () => {
     }
   })
 
-  it('keeps the stored records and the stored plan in step', () => {
-    const planKeys = manifest.plan.map((p) => `${p.caseId}|${p.arm}|${p.repeat}|${p.topK}`).sort()
-    const recordKeys = results.records.map((r) => `${r.caseId}|${r.arm}|${r.repeat}|${r.topK}`).sort()
-    expect(recordKeys).toEqual(planKeys)
+  it('keeps the stored plan, the recorded plan and the generated plan identical', async () => {
+    const { defaultSpecs } = await import('../src/run.ts')
+    const key = (p: { caseId: string; arm: string; repeat: number; topK: number }): string => `${p.caseId}|${p.arm}|${p.repeat}|${p.topK}`
+    const generated = defaultSpecs(cases).map(key).sort()
+    const recorded = results.records.map(key).sort()
+    const stored = manifest.plan.map(key).sort()
+    expect(recorded).toEqual(generated)
+    expect(stored).toEqual(generated)
     expect(manifest.retrieval.topK).toBe(8)
     expect(manifest.retrieval.sensitivityTopK).toBe(20)
   })
@@ -67,25 +71,21 @@ describe('published benchmark integrity', () => {
       for (const record of results.records.filter((r) => r.caseId === def.id)) {
         const parsed = record.attempt.ok ? parseAnswer(record.attempt.content) : null
         const recomputed = parsed ? score(sources, gold, parsed, def.requiredPaths) : null
-        expect(recomputed).not.toBeNull()
-        expect(recomputed?.recall).toBe(record.score?.recall ?? -1)
-        expect(recomputed?.precision).toBe(record.score?.precision ?? -1)
-        expect(recomputed?.matchedGold).toBe(record.score?.matchedGold ?? -1)
-        expect(recomputed?.citationValidRate).toBe(record.score?.citationValidRate ?? -1)
+        expect(recomputed).toEqual(record.score)
       }
     }
   })
 
   it('recomputes the real-repository scores when the pinned checkout is present', () => {
-    if (!existsSync('.cache/hono')) return
+    const dir = process.env['HONO_DIR'] ?? '.cache/hono'
+    if (!existsSync(dir)) return
     const sources = loadCorpus('hono')
     for (const def of cases.filter((c) => c.corpus === 'hono')) {
       const gold = resolveCase(sources, def)
       for (const record of results.records.filter((r) => r.caseId === def.id)) {
         const parsed = record.attempt.ok ? parseAnswer(record.attempt.content) : null
         const recomputed = parsed ? score(sources, gold, parsed, def.requiredPaths) : null
-        expect(recomputed?.recall).toBe(record.score?.recall ?? -1)
-        expect(recomputed?.matchedGold).toBe(record.score?.matchedGold ?? -1)
+        expect(recomputed).toEqual(record.score)
       }
     }
   })
@@ -102,28 +102,48 @@ describe('published benchmark integrity', () => {
     expect(row('H1', 'full', 0)).toBeCloseTo(1, 3)
   })
 
-  it('keeps the generic-mode demo artefact self-consistent', () => {
+  it('recomputes the generic demo from its stored answers and spans', () => {
     const demo = JSON.parse(readFileSync('docs/repo-demo.json', 'utf8')) as {
       head: string
       files: number
       chars: number
-      retrieval: { promptTokens: number; items: number; quotesValid: number; quotesInvalid: number }
-      full: { promptTokens: number; items: number; quotesValid: number; quotesInvalid: number }
-      coverage: { total: number; covered: number; ratio: number; unseen: unknown[] }
+      retrieval: { promptTokens: number; items: number; quotesValid: number; quotesInvalid: number; verified: { path: string; line: number }[]; spans: { path: string; startLine: number; endLine: number }[] }
+      full: { promptTokens: number; items: number; quotesValid: number; quotesInvalid: number; verified: { path: string; line: number }[] }
+      coverage: { total: number; covered: number; ratio: number | null; unseen: { path: string; line: number }[] }
       agreement: { both: number; retrievalOnly: number; fullOnly: number }
       costRatio: number
     }
     expect(demo.head).toMatch(/^[0-9a-f]{40}$/)
     expect(demo.files).toBeGreaterThan(0)
     expect(demo.chars).toBeGreaterThan(0)
-    expect(demo.coverage.covered).toBeLessThanOrEqual(demo.coverage.total)
-    expect(demo.coverage.total - demo.coverage.covered).toBe(demo.coverage.unseen.length)
-    expect(demo.coverage.ratio).toBeCloseTo(demo.coverage.covered / demo.coverage.total, 3)
-    expect(demo.costRatio).toBeCloseTo(demo.full.promptTokens / demo.retrieval.promptTokens, 2)
     expect(demo.full.quotesValid + demo.full.quotesInvalid).toBe(demo.full.items)
     expect(demo.retrieval.quotesValid + demo.retrieval.quotesInvalid).toBe(demo.retrieval.items)
-    expect(demo.agreement.both + demo.agreement.retrievalOnly).toBe(demo.retrieval.items)
-    expect(demo.agreement.both + demo.agreement.fullOnly).toBe(demo.full.items)
+    expect(demo.costRatio).toBeCloseTo(demo.full.promptTokens / demo.retrieval.promptTokens, 2)
+
+    // Coverage recomputed from the stored verified locations and the stored spans.
+    const seen = (path: string, line: number): boolean =>
+      demo.retrieval.spans.some((s) => s.path === path && line >= s.startLine && line <= s.endLine)
+    const covered = demo.full.verified.filter((i) => seen(i.path, i.line)).length
+    expect(demo.coverage.total).toBe(demo.full.verified.length)
+    expect(demo.coverage.covered).toBe(covered)
+    expect(demo.coverage.ratio).toBeCloseTo(covered / demo.full.verified.length, 3)
+    expect(demo.coverage.unseen.length).toBe(demo.full.verified.length - covered)
+
+    // Agreement recomputed one-to-one on the stored verified lists.
+    const byPosition = (a: { path: string; line: number }, b: { path: string; line: number }): number => (a.path === b.path ? a.line - b.line : a.path < b.path ? -1 : 1)
+    const full = [...demo.full.verified].sort(byPosition)
+    const used = new Set<number>()
+    let both = 0
+    for (const item of [...demo.retrieval.verified].sort(byPosition)) {
+      const at = full.findIndex((c, i) => !used.has(i) && c.path === item.path && Math.abs(c.line - item.line) <= 2)
+      if (at >= 0) {
+        used.add(at)
+        both++
+      }
+    }
+    expect(demo.agreement.both).toBe(both)
+    expect(demo.agreement.both + demo.agreement.retrievalOnly).toBe(demo.retrieval.verified.length)
+    expect(demo.agreement.both + demo.agreement.fullOnly).toBe(demo.full.verified.length)
   })
 
   it('cannot route a --repo invocation into the paid benchmark', () => {
@@ -132,5 +152,12 @@ describe('published benchmark integrity', () => {
     expect(isRepoMode(['--default-plan'])).toBe(false)
     // And if it ever reaches the benchmark parser, that parser refuses it.
     expect(() => parseArgs(['--repo=.', '--question', 'q'])).toThrow(/unknown option --repo=/)
+  })
+
+  it('rejects malformed integers in the benchmark parser too', () => {
+    expect(() => parseArgs(['--top-k', '3.5'])).toThrow(/whole number/)
+    expect(() => parseArgs(['--repeat', '5oops'])).toThrow(/whole number/)
+    expect(() => parseArgs(['--repeat-index', 'x'])).toThrow(/whole number/)
+    expect(() => parseArgs(['--concurrency', '9'])).toThrow(/between 1 and 6/)
   })
 })

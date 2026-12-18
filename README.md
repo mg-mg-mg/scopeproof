@@ -35,8 +35,11 @@ What the numbers say, including the parts that do not flatter the headline:
 - **Cross-package inheritance is where retrieval breaks.** In M1 the retry default reaches
   twelve ground-truth locations across seven packages, two of them through a compatibility
   alias and one through a plugin registry. At top-8 the retriever saw 3 of the 12 and never
-  saw 9; at top-20, with 2.1× the context, it still missed 8. Full context found 10.5 of 12 on
-  average (one run 11/12, one 10/12).
+  saw 9; at top-20, with 2.1× the context, only 5 of the 12 were in the retrieved context at
+  all (4 were answered). Full context found 10.5 of 12 on average (one run 11/12, one 10/12).
+  The key counts the policy-flow set — resolver merge, call sites and pass-throughs, defensive
+  fallbacks, alias readers and the plugin's status decision — not only call sites; the
+  declaration itself is D1's answer. That definition is in `fixtures/cases.json`.
 - **Retrieval is not a straw man.** It matched full context on both direct lookups, on the
   alias question and on the real-repository symbol question, and it ties full context at
   top-20 on M4. It needs **17× less input** on the controlled corpus (2.0k vs 33.6k prompt
@@ -220,7 +223,7 @@ recomputed without a model call.
 
 **The published benchmark is untouched by this mode.** It reads its own tree, writes to its own
 directory, never edits `fixtures/cases.json`, `results/` or `report/`, and `test/benchmark.test.ts`
-asserts the 28-request plan, the 11-entry M1 answer key and all 28 stored records on every
+asserts the 28-request plan, the 12-entry M1 answer key and all 28 stored records on every
 `bun test`.
 
 ---
@@ -258,8 +261,18 @@ asserts the 28-request plan, the 11-entry M1 answer key and all 28 stored record
   a method; it is not a survey of RAG.
 - Retrieval is BM25 with 800-token chunks / 100-token overlap. Hybrid retrieval, reranking or
   graph-aware retrieval would narrow the gap and is the honest next experiment.
-- The controlled corpus is synthetic and its answer key is known by construction. The real
-  repository cases count only non-test source modules, and only for the two questions asked.
+- The controlled corpus is synthetic and its answer key is known by construction. It is a text
+  fixture for retrieval experiments, not a runnable application: at least one module
+  (`packages/plugins/src/authPlugin.ts`) imports a file the generator never wrote, so M4's
+  registry paths are static wiring rather than executed code. The real-repository cases count
+  only non-test source modules, and only for the two questions asked.
+- Line matching uses a ±2 tolerance for every case. Under exact-line matching, M3's top-8 recall
+  is 70.0% (3/5 and 4/5) instead of 90.0%; full context and top-20 stay at 100%. The question
+  there asks which assertion in each test fails, so the exact-line number is the stricter read
+  of the same answers.
+- Two M1 key entries (the plugin's alias fallback and the wrapper's `?? DEFAULT_RETRY_COUNT`)
+  are defensive paths that the current resolver makes unreachable at runtime. They are kept
+  because the metric is static reachability of the default, and that is stated with the key.
 - Answers whose JSON is cut off are closed at the last complete item and flagged in
   `results.json`; truncation is reported, never hidden.
 - Latency and token counts are from one Linux container, not a benchmark of Savant's service.

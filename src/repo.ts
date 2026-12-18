@@ -9,7 +9,7 @@
  */
 
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
 import { estTokens, normaliseText, sha256, splitLines } from './corpus.ts'
 import type { Source } from './types.ts'
@@ -50,7 +50,7 @@ export interface RepoInfo {
   estTokens: number
   exts: string[]
   /** Files that look like source but were dropped, with the reason. */
-  skipped: { tooLarge: number; overFileCap: number; overCharCap: number }
+  skipped: { tooLarge: number; overFileCap: number; overCharCap: number; symlink: number; outside: number }
   /** Set when any file was dropped: the comparison then covers a subset of the tree. */
   truncated: boolean
 }
@@ -69,6 +69,11 @@ export function isRemote(target: string): boolean {
 export function redactUrl(url: string | null): string | null {
   if (url === null) return null
   return url.replace(/\/\/[^/@]+@/, '//')
+}
+
+function stderrOf(proc: unknown): string {
+  const stream = (proc as { stderr?: { toString(): string } } | null | undefined)?.stderr
+  return stream ? stream.toString().trim() : ''
 }
 
 function git(dir: string, args: string[]): { ok: boolean; out: string; err: string } {
@@ -109,13 +114,13 @@ export function cloneRepo(url: string, ref: string | null, refresh: boolean): { 
     if (init.exitCode !== 0) throw new Error(`git init failed: ${init.stderr.toString().trim()}`)
     const remote = Bun.spawnSync(['git', '-C', fresh, 'remote', 'add', 'origin', url])
     if (remote.exitCode !== 0) throw new Error(`git remote add failed: ${remote.stderr.toString().trim()}`)
-    const fetch = Bun.spawnSync(['git', '-C', fresh, 'fetch', '--depth', '1', 'origin', ref])
-    if (fetch.exitCode !== 0) throw new Error(`git fetch ${ref} failed: ${fetch.stderr.toString().trim()}`)
+    const fetched = Bun.spawnSync(['git', '-C', fresh, 'fetch', '--depth', '1', 'origin', ref])
+    if (fetched.exitCode !== 0) throw new Error(`git fetch ${ref} failed: ${redactUrl(fetched.stderr.toString().trim())}`)
     proc = Bun.spawnSync(['git', '-C', fresh, 'checkout', '-q', '--detach', 'FETCH_HEAD'])
   }
-  if (proc.exitCode !== 0) {
+  if ((proc?.exitCode ?? 1) !== 0) {
     rmSync(fresh, { recursive: true, force: true })
-    throw new Error(`git clone ${url} failed: ${proc.stderr.toString().trim().slice(0, 400)}`)
+    throw new Error(`git clone ${redactUrl(url)} failed: ${(redactUrl(stderrOf(proc)) ?? "").slice(0, 400)}`)
   }
   writeFileSync(join(fresh, '.scopeproof-clone.json'), `${expected}\n`)
   rmSync(dir, { recursive: true, force: true })
@@ -178,6 +183,7 @@ export function loadRepo(target: string, options: LoadOptions = {}): LoadedRepo 
   let root: string
   let source: RepoInfo['source']
   let cached = false
+  const displayTarget = redactUrl(target) ?? target
   if (isRemote(target)) {
     if (options.noClone) throw new Error(`--repo ${target} is remote and cloning is disabled for this call`)
     const cloned = cloneRepo(target, ref, options.refresh ?? false)
@@ -199,6 +205,8 @@ export function loadRepo(target: string, options: LoadOptions = {}): LoadedRepo 
   let selection: RepoInfo['selection'] = 'walk'
   const candidates: Candidate[] = []
   let untracked = 0
+  const includedUntracked = new Set<string>()
+  const skippedCandidates = { tooLarge: 0, symlink: 0, outside: 0 }
   if (isGit) {
     const rev = git(root, ['rev-parse', 'HEAD'])
     head = rev.ok ? rev.out : null
@@ -213,24 +221,41 @@ export function loadRepo(target: string, options: LoadOptions = {}): LoadedRepo 
     // context that leaves the machine. If git cannot answer, fall back to walking.
     const tracked = git(root, ['ls-files', '-z', '--cached'])
     const others = git(root, ['ls-files', '-z', '--others', '--exclude-standard'])
-    if (tracked.ok) {
-      selection = 'git'
-      const untrackedSet = new Set(others.ok ? others.out.split('\0').filter((p) => p !== '') : [])
-      untracked = untrackedSet.size
-      const paths = [...new Set([...tracked.out.split('\0'), ...untrackedSet])].filter((p) => p !== '')
-      const extSet = new Set(exts)
-      for (const rel of paths.sort()) {
-        const ext = rel.includes('.') ? (rel.split('.').pop() ?? '').toLowerCase() : ''
-        if (!extSet.has(ext)) continue
-        const abs = join(root, rel)
-        let size = 0
-        try {
-          if (!statSync(abs).isFile()) continue
-          size = statSync(abs).size
-        } catch {
-          continue
-        }
-        candidates.push({ abs, rel, bytes: size })
+    if (!tracked.ok) {
+      // Failing open here would silently send ignored material (notes, secrets) to the
+      // model. A checkout whose file list cannot be read is an error, not a walk.
+      throw new Error(`git ls-files failed in ${root}: ${tracked.err.slice(0, 200)}`)
+    }
+    selection = 'git'
+    const untrackedSet = new Set(others.ok ? others.out.split('\0').filter((p) => p !== '') : [])
+    const realRoot = realpathSync(root)
+    const extSet = new Set(exts)
+    const paths = [...new Set([...tracked.out.split('\0'), ...untrackedSet])].filter((p) => p !== '')
+    for (const rel of paths.sort()) {
+      const ext = rel.includes('.') ? (rel.split('.').pop() ?? '').toLowerCase() : ''
+      if (!extSet.has(ext)) continue
+      const abs = join(root, rel)
+      let st
+      try {
+        st = lstatSync(abs)
+      } catch {
+        continue
+      }
+      if (st.isSymbolicLink()) {
+        skippedCandidates.symlink++
+        continue
+      }
+      if (!st.isFile()) continue
+      // A path can still escape the tree through an intermediate link.
+      const real = realpathSync(abs)
+      if (!real.startsWith(`${realRoot}${sep}`) && real !== realRoot) {
+        skippedCandidates.outside++
+        continue
+      }
+      candidates.push({ abs, rel, bytes: st.size })
+      if (untrackedSet.has(rel) && !includedUntracked.has(rel)) {
+        includedUntracked.add(rel)
+        untracked++
       }
     }
   } else if (source === 'local') {
@@ -241,7 +266,7 @@ export function loadRepo(target: string, options: LoadOptions = {}): LoadedRepo 
     candidates.sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0))
   }
 
-  const skipped = { tooLarge: 0, overFileCap: 0, overCharCap: 0 }
+  const skipped = { tooLarge: 0, overFileCap: 0, overCharCap: 0, symlink: skippedCandidates.symlink, outside: skippedCandidates.outside }
   const sources: Source[] = []
   let chars = 0
   for (const candidate of candidates) {
@@ -268,11 +293,12 @@ export function loadRepo(target: string, options: LoadOptions = {}): LoadedRepo 
   if (sources.length === 0) {
     throw new Error(`no matching source files under ${root} (looked for: ${exts.map((e) => `*.${e}`).join(', ')})`)
   }
-  const truncated = skipped.tooLarge + skipped.overFileCap + skipped.overCharCap > 0
+  const truncated = skipped.tooLarge + skipped.overFileCap + skipped.overCharCap + skipped.symlink + skipped.outside > 0
   if (truncated) {
     warnings.push(
       `the tree was cut: ${sources.length} files read; dropped ${skipped.overFileCap} by --max-files=${maxFiles}, ` +
-        `${skipped.overCharCap} that did not fit --max-chars=${maxChars}, ${skipped.tooLarge} larger than ${MAX_FILE_BYTES} bytes. ` +
+        `${skipped.overCharCap} that did not fit --max-chars=${maxChars}, ${skipped.tooLarge} larger than ${MAX_FILE_BYTES} bytes, ` +
+        `${skipped.symlink} symlinks, ${skipped.outside} paths that resolve outside the tree. ` +
         'Files are visited in path order and the ones that fit are kept, so the measured set is a subset of the tree, not a prefix.',
     )
   }
@@ -284,7 +310,7 @@ export function loadRepo(target: string, options: LoadOptions = {}): LoadedRepo 
     sources,
     warnings,
     info: {
-      target,
+      target: displayTarget,
       path: root,
       source,
       cached,

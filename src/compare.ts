@@ -18,8 +18,8 @@
  * the same scoring code as the published benchmark.
  */
 
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join, resolve, sep } from 'node:path'
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join, resolve, sep } from 'node:path'
 import { estTokens, serialize, corpusStats } from './corpus.ts'
 import { DEFAULT_TOP_K, buildIndex, retrieveFromIndex, retrievedTokens } from './retrieve.ts'
 import { checkCitation, resolveGold, score } from './score.ts'
@@ -83,7 +83,8 @@ export interface Coverage {
   /** Verified locations in the full-context answer, used as the reference set. */
   total: number
   covered: number
-  ratio: number
+  /** null when there is no reference set to divide by. */
+  ratio: number | null
   unseen: Unseen[]
 }
 
@@ -143,7 +144,7 @@ export function coverageOf(fullAnswer: Answer | null, spans: Span[], sources: Pa
     if (spanCovers(spans, item.path, item.line)) covered++
     else unseen.push({ path: item.path, line: item.line, quote: item.quote, why: item.why })
   }
-  return { total: items.length, covered, ratio: items.length === 0 ? 0 : round4(covered / items.length), unseen }
+  return { total: items.length, covered, ratio: items.length === 0 ? null : round4(covered / items.length), unseen }
 }
 
 /**
@@ -152,8 +153,8 @@ export function coverageOf(fullAnswer: Answer | null, spans: Span[], sources: Pa
  * `both + fullOnly` is the full count.
  */
 export function agreementOf(fullAnswer: Answer | null, retrievalAnswer: Answer | null, sources: Parameters<typeof checkCitation>[0]): { both: number; retrievalOnly: number; fullOnly: number } {
-  const full = verifiedItems(sources, fullAnswer)
-  const retrieval = verifiedItems(sources, retrievalAnswer)
+  const full = verifiedItems(sources, fullAnswer).sort((a, b) => (a.path === b.path ? a.line - b.line : a.path < b.path ? -1 : 1))
+  const retrieval = verifiedItems(sources, retrievalAnswer).sort((a, b) => (a.path === b.path ? a.line - b.line : a.path < b.path ? -1 : 1))
   const used = new Set<number>()
   let both = 0
   for (const item of retrieval) {
@@ -278,28 +279,59 @@ function positiveInt(flag: string, raw: string | undefined, fallback: number): n
 /** Directories that hold the published evidence or the source; generic mode may never write there. */
 const PROTECTED_DIRS = ['results', 'report', 'fixtures', 'src', 'test', 'docs', 'node_modules', '.git']
 
+/** Directory of this project, independent of the tree being analysed. */
+const PROJECT_ROOT = resolve(import.meta.dir, '..')
+
+/** Resolve symlinks in the existing part of a path, keeping the missing tail. */
+export function canonicalPath(path: string): string {
+  let current = resolve(path)
+  const missing: string[] = []
+  while (!existsSync(current)) {
+    const parent = dirname(current)
+    if (parent === current) break
+    missing.unshift(basename(current))
+    current = parent
+  }
+  const base = existsSync(current) ? realpathSync(current) : current
+  return missing.length > 0 ? join(base, ...missing) : base
+}
+
 /**
  * Generic mode writes its own artefacts. It must not be able to overwrite the
- * published benchmark, the answer key, the report or the source, including through
- * a symlinked ancestor, so the destination is resolved and checked before any call.
+ * published benchmark, the answer key, the report or the source — neither of this
+ * project nor of the tree being analysed — including through a symlinked path.
+ * Both the lexical path and its canonical form are checked against both roots.
  */
-export function assertSafeOut(out: string, repoRoot: string): string {
+export function assertSafeOut(out: string, repoRoots: string[], projectRoot: string = PROJECT_ROOT): string {
   const abs = resolve(out)
-  const root = resolve(repoRoot)
-  if (abs === root) throw new Error(`--out must not be the repository root; use ${join('out', '<name>')}`)
-  for (const dir of PROTECTED_DIRS) {
-    const protectedPath = join(root, dir)
-    if (abs === protectedPath || abs.startsWith(`${protectedPath}${sep}`)) {
-      throw new Error(`--out may not write into ${dir}/ (published evidence and source are read-only for generic mode)`)
+  const targets = [...new Set([abs, canonicalPath(abs)])]
+  const roots = [...new Set([projectRoot, ...repoRoots])]
+  for (const root of roots) {
+    for (const rp of [...new Set([resolve(root), canonicalPath(root)])]) {
+      for (const target of targets) {
+        if (target === rp) throw new Error(`--out must not be the repository root; use ${join('out', '<name>')}`)
+        for (const dir of PROTECTED_DIRS) {
+          const protectedPath = join(rp, dir)
+          if (target === protectedPath || target.startsWith(`${protectedPath}${sep}`)) {
+            throw new Error(`--out may not write into ${dir}/ (published evidence and source are read-only for generic mode)`)
+          }
+        }
+      }
     }
   }
   return abs
 }
 
+/** Quote one argument so a shell replays it literally. */
+function shellQuote(arg: string): string {
+  if (/^[A-Za-z0-9_@%+=:,./-]+$/.test(arg)) return arg
+  return `'${arg.replace(/'/g, `'\\''`)}'`
+}
+
 /** Re-quote the original arguments for the "run it for real" hint, minus --dry-run. */
 function realCommand(argv: string[]): string {
   const kept = argv.filter((arg) => arg !== '--dry-run')
-  return `bun run bench ${kept.map((arg) => (/^[\w@%+=:,./<>-]+$/.test(arg) ? arg : JSON.stringify(arg))).join(' ')}`
+  return `bun run bench ${kept.map(shellQuote).join(' ')}`
 }
 
 interface GoldFile {
@@ -371,7 +403,7 @@ export function renderSummary(comparison: RepoComparison): string {
         '## What the retrieval arm never saw',
         '',
         `Reference: the ${coverage.total} locations the full-context answer cited **and whose quotes verify in the source**.`,
-        `The retrieval context contained ${coverage.covered} of them (${pct(coverage.ratio)}); a location counts as present only if it falls inside a retrieved span.`,
+        `The retrieval context contained ${coverage.covered} of them (${pct(coverage.ratio ?? 0)}); a location counts as present only if it falls inside a retrieved span.`,
         '',
       )
     }
@@ -474,8 +506,12 @@ export async function compareRepo(options: RepoOptions): Promise<RepoComparison>
   const allWarnings = [...warnings]
   allWarnings.push('the selected files are sent to SubQ as the model context; run with --dry-run to see the selection first')
 
-  // Validate the destination before anything can be spent or written.
-  const outDir = assertSafeOut(options.out ?? join('out', repoSlug(info)), info.path)
+  // Validate the destination before anything can be spent or written. Both this
+  // project's root and the analysed tree's root are protected: a relative --out
+  // resolves against this process, not against the tree being read.
+  const outDir = assertSafeOut(options.out ?? join('out', repoSlug(info)), [info.path])
+  // Say it before the first request, not after: the context leaves this machine.
+  for (const warning of allWarnings) console.log(`warning: ${warning}`)
 
   const index = buildIndex(sources)
   const hits = retrieveFromIndex(index, options.question, options.topK)

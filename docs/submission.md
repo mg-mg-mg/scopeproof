@@ -27,7 +27,7 @@ github.com/mg-mg-mg/scopeproof
 
 (273 weighted characters — fits. Numbers are the hono H1 case, so the post never mixes corpora.)
 
-Attach 2–4 images from `docs/screenshots/` (the contest accepts screenshots in place of a video):
+Attach all four images from `docs/screenshots/` (the contest accepts screenshots in place of a video):
 
 1. `01-recall-table.png` — the headline comparison table
 2. `03-ground-truth-per-arm.png` — ground truth with ✔/✘ per arm
@@ -39,7 +39,7 @@ Recommended: post the main post, then reply with the live report:
 ```
 Behind it: a 101-file monorepo where one default reaches 12 locations across 7 packages.
 
-Retrieval 25% recall, full context 88%. Where retrieval wins, that is published too.
+Retrieval 25% recall, full context 88%. Where retrieval ties, that is published too.
 
 Run it on your own repo:
 bun run bench --repo <path> --question "..."
@@ -80,7 +80,7 @@ judge-facing part: the same CLI runs the comparison on any repository, no answer
   context (63.6%), full arm 26.5× the retrieval arm's input tokens. Evidence: `docs/repo-demo.json`,
   section "Run it on your own repository" on the report page.
 - `bun run verify` — all 38 ground-truth anchors resolve against both frozen corpora (M1 carries 12 of them).
-- `bun test` — 72 tests pass, including the integrity guard for the published benchmark
+- `bun test` — 75 tests pass, including the integrity guard for the published benchmark
   (28-request plan, 12-entry M1 key, all 28 stored records re-scored from their raw responses)
   and generic `--repo` loading, output isolation and CLI hardening.
 - 28 measured requests stored with raw responses, `usage`, latency and truncation flags. Scores were

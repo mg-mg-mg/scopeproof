@@ -201,13 +201,11 @@ export function parseArgs(argv: string[]): { arms: ArmChoice; caseIds: string; r
   }
   const arms = (args.get('arm') ?? 'both') as ArmChoice
   if (!['both', 'full', 'retrieval'].includes(arms)) throw new Error(`--arm must be both, full or retrieval`)
-  const repeat = Number.parseInt(args.get('repeat') ?? '1', 10)
-  if (!Number.isInteger(repeat) || repeat < 1) throw new Error('--repeat must be a positive integer')
-  const topK = Number.parseInt(args.get('top-k') ?? String(DEFAULT_TOP_K), 10)
-  if (!Number.isInteger(topK) || topK < 1) throw new Error('--top-k must be a positive integer')
+  const repeat = wholeInt('repeat', args.get('repeat'), 1, 1)
+  const topK = wholeInt('top-k', args.get('top-k'), DEFAULT_TOP_K, 1)
   if (arms === 'full' && args.has('top-k')) throw new Error('--top-k only applies to --arm retrieval')
-  const concurrency = Number.parseInt(args.get('concurrency') ?? '1', 10)
-  if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 6) throw new Error('--concurrency must be 1-6')
+  const concurrency = wholeInt('concurrency', args.get('concurrency'), 1, 1, 6)
+  if (concurrency > 6) throw new Error('--concurrency must be 1-6')
   return {
     arms,
     caseIds: args.get('case') ?? 'all',
@@ -216,9 +214,20 @@ export function parseArgs(argv: string[]): { arms: ArmChoice; caseIds: string; r
     topK,
     append: flags.has('append'),
     defaultPlan: flags.has('default-plan'),
-    repeatIndex: Number.parseInt(args.get('repeat-index') ?? '0', 10),
+    repeatIndex: wholeInt('repeat-index', args.get('repeat-index'), 0, 0),
     concurrency,
   }
+}
+
+/** Whole integers only; `3.5` and `5oops` are rejected instead of being truncated. */
+function wholeInt(flag: string, raw: string | undefined, fallback: number, min: number, max = Number.MAX_SAFE_INTEGER): number {
+  if (raw === undefined) return fallback
+  if (!/^\d+$/.test(raw)) throw new Error(`--${flag} must be a whole number, got ${JSON.stringify(raw)}`)
+  const value = Number.parseInt(raw, 10)
+  if (!Number.isSafeInteger(value) || value < min || value > max) {
+    throw new Error(`--${flag} must be a whole number between ${min} and ${max}, got ${JSON.stringify(raw)}`)
+  }
+  return value
 }
 
 export function defaultSpecs(cases: CaseDef[]): RunSpec[] {

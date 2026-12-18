@@ -25,7 +25,7 @@ measured request, so a reader can check them against the results.
 An earlier draft used ten files. At ten files a single chunk holds a whole file, so a top-20
 retrieval call would have received the entire corpus and the comparison would have been
 meaningless — the retriever would look perfect for the wrong reason. The chain was therefore
-spread over five packages and the corpus padded with realistic unrelated packages (auth, rate
+spread over seven packages and the corpus padded with realistic unrelated packages (auth, rate
 limit, telemetry, storage, mail) so that top-8 covers roughly a fifth of it. Retrieval is
 measured, not handicapped: it still wins the direct questions and the top-20 runs.
 
@@ -61,13 +61,17 @@ depends on our judgement of what "should" break.
   first when the budget is 0; recall did not change because both lines fall inside the ±2 tolerance.
   Every score was recomputed from the stored responses with `bun run rescore`; no model call was
   repeated. Both rounds are in the repository history and on the report page.
-- **Inclusion rule for a key.** A location is in the key when changing the compiled default can
-  change the retry count that flows through it: the declaration, the resolver merge, every call
-  site or pass-through whose policy comes from the default, the defensive fallbacks, and the legacy
-  alias readers. Two entries (the plugin's alias fallback and the wrapper's `?? DEFAULT_RETRY_COUNT`)
-  are static references that the current resolver makes unreachable at runtime; they are kept
-  because the question is what a change reaches, not what executes today, and this is stated in the
-  report.
+- **Inclusion rule for a key.** M1 counts the **policy-flow set**: the resolver merge, every call
+  site or pass-through whose policy comes from the compiled default, the defensive fallbacks, the
+  alias readers, and the plugin's status decision. The declaration itself is D1's answer, not an M1
+  location. Two entries (the plugin's alias fallback and the wrapper's `?? DEFAULT_RETRY_COUNT`) are
+  static references that the current resolver makes unreachable at runtime; they are kept because
+  the question is what a change reaches, not what executes today. The synthetic corpus is a text
+  fixture, not a runnable app: `packages/plugins/src/authPlugin.ts` imports a file the generator
+  never wrote, so M4's registry paths are static wiring.
+- **Tolerance.** Every case matches a location within ±2 lines. Under exact-line matching, M3's
+  top-8 recall is 70.0% (3/5 and 4/5) instead of 90.0%; full context and top-20 stay at 100%. The
+  question asks which assertion fails, so the exact-line figure is the stricter reading.
 
 ## 4. What would change the conclusion
 
@@ -76,7 +80,7 @@ depends on our judgement of what "should" break.
 - A second repository would show whether the alias/registry pattern is representative.
 - Repeated runs at higher temperature would show how much of the difference is sampling noise.
   The multi-file cases are already run twice; both repeats are in `results/results.json` — on M1
-  the full arm scored 11/11 and 10/11, and the retrieval arm 2/11 twice.
+  the full arm scored 11/12 and 10/12, and the retrieval arm 3/12 twice.
 
 ## 6. Generic mode (`--repo`): what it measures, and what it refuses to claim
 
@@ -97,7 +101,7 @@ writes to its own directory. It changes nothing in `fixtures/cases.json`, `resul
   in path order. The artefact records `truncated` and how many files each cap dropped, so a reader
   can tell a whole-repository result from a prefix of one.
 - **Integrity guard.** `test/benchmark.test.ts` re-asserts the published plan (28 requests), the
-  11-entry M1 answer key, the presence of raw responses and usage for all 28 records, and the
+  12-entry M1 answer key, the presence of raw responses and usage for all 28 records, and the
   headline numbers the documentation cites. A feature that disturbed the benchmark fails the test
   suite before it can be published.
 

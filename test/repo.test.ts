@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, it } from 'bun:test'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { agreementOf, assertSafeOut, coverageOf, parseRepoArgs, readGold, spanCovers } from '../src/compare.ts'
@@ -118,7 +118,7 @@ describe('generic repository loading', () => {
       chars: 1,
       estTokens: 1,
       exts: ['ts'],
-      skipped: { tooLarge: 0, overFileCap: 0, overCharCap: 0 },
+      skipped: { tooLarge: 0, overFileCap: 0, overCharCap: 0, symlink: 0, outside: 0 },
       truncated: false,
     })
     expect(slug).toBe('express-abcdef1')
@@ -176,15 +176,34 @@ describe('output isolation', () => {
 
   it('keeps the published evidence and source out of reach', () => {
     for (const dir of ['results', 'report', 'fixtures', 'src', 'test', 'docs']) {
-      expect(() => assertSafeOut(`${root}/${dir}`, root)).toThrow(/may not write into/)
-      expect(() => assertSafeOut(`${root}/${dir}/nested`, root)).toThrow(/may not write into/)
+      expect(() => assertSafeOut(`${root}/${dir}`, [root])).toThrow(/may not write into/)
+      expect(() => assertSafeOut(`${root}/${dir}/nested`, [root])).toThrow(/may not write into/)
     }
-    expect(() => assertSafeOut(root, root)).toThrow(/repository root/)
+    expect(() => assertSafeOut(root, [root])).toThrow(/repository root/)
+  })
+
+  it('protects this project even when another tree is being analysed', () => {
+    // --repo points at a subdirectory; --out results is relative to the cwd, which is
+    // this project. The analysed root alone must not be the only protection.
+    expect(() => assertSafeOut('results', ['/some/other/repo'])).toThrow(/may not write into results/)
+    expect(() => assertSafeOut('report/index.html', ['/some/other/repo'])).toThrow(/may not write into report/)
+  })
+
+  it('resolves symlinked paths before deciding', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'scopeproof-out-'))
+    try {
+      const project = join(dir, 'project')
+      mkdirSync(join(project, 'results'), { recursive: true })
+      symlinkSync(project, join(dir, 'link'), 'dir')
+      expect(() => assertSafeOut(join(dir, 'link', 'results'), [project], project)).toThrow(/may not write into results/)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   it('allows the default output directory and anything else', () => {
-    expect(assertSafeOut(`${root}/out/express-abc1234`, root)).toBe(`${root}/out/express-abc1234`)
-    expect(assertSafeOut('/tmp/scopeproof-run', root)).toBe('/tmp/scopeproof-run')
+    expect(assertSafeOut(`${root}/out/express-abc1234`, [root])).toBe(`${root}/out/express-abc1234`)
+    expect(assertSafeOut('/tmp/scopeproof-run', [root])).toBe('/tmp/scopeproof-run')
   })
 })
 
