@@ -274,8 +274,10 @@ asserts the 28-request plan, the 11-entry M1 answer key and all 28 stored record
     (retrieval 60.0%, full context 80.0%, top-20 80.0%).
   - M3: the plugin-test anchor now points at the assertion that fails first when the budget is 0;
     recall is unchanged because both lines fall inside the ±2 tolerance.
-  - The citation window was widened from ±1 to −2/+3 lines after the first pass. Re-checking the
-    stored responses with the earlier rule leaves 337 of 339 quotes valid instead of 338.
+  - The citation window was widened after the first pass: a quote that originally had to appear from the
+    cited line through three lines after it may now start two lines before the cited line. One published
+    citation depends on it: M1 retrieval repeat 1 cites `docs/caching.md:5` for text that is on line 4.
+    Under the current rule 338 of 339 quotes verify.
 
   The larger keys are harder for both arms, and the M1 correction flatters retrieval relative to
   full context. Both audits, their findings and these numbers are in the repository history and
