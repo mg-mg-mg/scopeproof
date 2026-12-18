@@ -148,14 +148,17 @@ function caseDetails(views: CaseView[]): string {
           const key = `${item.path}:${item.line}`
           if (seen.has(key)) continue
           seen.add(key)
-          let matched = false
+          let exact = false
+          let near = false
           for (const gold of view.gold) {
-            if (gold.path === item.path && Math.abs(gold.line - item.line) <= 2) matched = true
+            if (gold.path !== item.path) continue
+            if (gold.line === item.line) exact = true
+            else if (Math.abs(gold.line - item.line) <= 2) near = true
           }
           const valid = run.score?.invalidCitations.find((c) => c.path === item.path && c.line === item.line)
           lines.push(
-            `<li class="${matched ? 'hit' : 'miss'}"><code>${esc(item.path)}:${item.line}</code>` +
-              `<span class="tag">${matched ? 'ground truth' : valid ? 'invalid quote' : 'extra'}</span>` +
+            `<li class="${exact || near ? 'hit' : 'miss'}"><code>${esc(item.path)}:${item.line}</code>` +
+              `<span class="tag">${exact ? 'ground truth' : near ? 'within ±2 of ground truth' : valid ? 'invalid quote' : 'extra'}</span>` +
               `<div class="quote">${esc(item.quote.slice(0, 220))}</div>` +
               `<div class="why">${esc(item.why.slice(0, 200))}</div></li>`,
           )
@@ -351,7 +354,7 @@ export function render(manifest: Manifest, results: Results, demo: RepoDemo | nu
   ${metricsTable(views)}
 
   <h2>Case by case</h2>
-  <p class="lead">Every claim in an answer is checked against the frozen corpus: the quoted text must exist at the cited line. Ground truth is stored as “the line that contains this exact string” and re-resolved on every run, so the answer key cannot drift from the code.</p>
+  <p class="lead">Every citation is checked against the frozen corpus: the quoted text must exist at (or within two lines of) the cited line — this verifies the quote, not the model's reasoning. A location inside the ±2 tolerance is tagged as such, not as an exact ground-truth match. Ground truth is stored as “the line that contains this exact string” and re-resolved on every run, so the answer key cannot drift from the code.</p>
   ${caseDetails(views)}
 
   ${repoPanel(demo)}
@@ -368,9 +371,9 @@ export function render(manifest: Manifest, results: Results, demo: RepoDemo | nu
     <h2>Limits of this measurement</h2>
     <ul>
       <li>Eight questions, one model, one temperature, one retrieval configuration. This is a demonstration of a method, not a survey of RAG.</li>
-      <li>Retrieval is BM25 with ${manifest.retrieval.chunkTokens}-token chunks, ${manifest.retrieval.overlapTokens}-token overlap and top-8, plus one top-20 sensitivity run per multi-file case; a stronger retriever (hybrid, reranked, graph-aware) would narrow the gap and is the honest next experiment.</li>
+      <li>Retrieval is BM25 with ${manifest.retrieval.chunkTokens}-token chunks, ${manifest.retrieval.overlapTokens}-token overlap and top-8, plus one top-20 sensitivity run for each of the four controlled multi-file cases; a stronger retriever (hybrid, reranked, graph-aware) would narrow the gap and is the honest next experiment.</li>
       <li>H1's key is eight selected checkpoints along the trace (decode, join, directory fallback, MIME, precompressed encoding, three helpers), not every line that participates in serving a file; the question asks for every participating line, so 62.5% and 100% measure those checkpoints.</li>
-      <li>Line matching uses ±2 lines. Exact-line matching, from the same stored answers: M1 full 70.8% (87.5% tolerant), M3 retrieval top-8 70.0% (90.0%), M4 top-20 60.0% (80.0%), H2 retrieval 75.0% (100.0%); the other cases are unchanged and no case moves toward retrieval.</li>
+      <li>Line matching uses ±2 lines. Exact-line matching, from the same stored answers: M1 full 70.8% (87.5% tolerant), M3 retrieval top-8 70.0% (90.0%), M4 top-20 60.0% (80.0%), H2 retrieval 75.0% (100.0%); the other cases are unchanged. Exact matching narrows M1's lead, turns the H2 and M4 top-20 ties into full-context wins, and produces no retrieval win.</li>
       <li>The controlled corpus is synthetic and its answer key is known by construction. It is a text fixture, not a runnable app: <code>packages/plugins/src/authPlugin.ts</code> imports a file the generator never wrote, so M4's registry paths are static wiring. The real-repository cases use a pinned public commit and count only the non-test modules that reference the symbol. M1 counts the policy-flow set (resolver merge, call sites and pass-throughs, defensive fallbacks, alias readers, the plugin's status decision); the declaration itself is D1's answer.</li>
       <li>Line matching uses ±2 lines for every case. Two M1 entries are defensive paths that the current resolver makes unreachable at runtime; the metric is static reachability, not what executes today.</li>
       <li>A location counts as an answer whether the model put it in <code>affected</code> or in <code>citations</code>: both are checked against ground truth and against the source. Only the strict <code>affected</code> field would under-count answers that name a location once as evidence.</li>

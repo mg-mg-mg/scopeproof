@@ -7,8 +7,8 @@ import { describe, expect, it } from 'bun:test'
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { agreementOf, assertSafeOut, coverageOf, parseRepoArgs, readGold, spanCovers } from '../src/compare.ts'
-import { isRemote, loadRepo, redactUrl, repoSlug } from '../src/repo.ts'
+import { agreementOf, assertSafeOut, coverageOf, parseRepoArgs, readGold, realCommand, spanCovers } from '../src/compare.ts'
+import { hasGitAncestor, isRemote, loadRepo, redactUrl, repoSlug } from '../src/repo.ts'
 import { resolveGold } from '../src/score.ts'
 import type { Answer, GoldItem, Span } from '../src/types.ts'
 
@@ -45,6 +45,29 @@ describe('generic repository loading', () => {
       expect(repo.sources.map((s) => s.path)).toEqual(['kept.ts', 'untracked.ts'])
       expect(repo.info.untracked).toBe(1)
       expect(repo.warnings.join(' ')).toContain('untracked')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('counts an untracked file only when it is actually included', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'scopeproof-cap-'))
+    try {
+      const run = (args: string[]): void => {
+        const proc = Bun.spawnSync(['git', '-C', dir, ...args])
+        if (proc.exitCode !== 0) throw new Error(proc.stderr.toString())
+      }
+      run(['init', '-q'])
+      run(['config', 'user.email', 'test@example.com'])
+      run(['config', 'user.name', 'test'])
+      writeFileSync(join(dir, 'a.ts'), 'export const a = 1\n')
+      run(['add', 'a.ts'])
+      run(['commit', '-q', '-m', 'init'])
+      writeFileSync(join(dir, 'b.ts'), 'export const b = 1\n')
+      const capped = loadRepo(dir, { maxFiles: 1 })
+      expect(capped.info.files).toBe(1)
+      expect(capped.info.untracked).toBe(0)
+      expect(capped.info.skipped.overFileCap).toBe(1)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -165,9 +188,50 @@ describe('generic CLI', () => {
     expect(() => parseRepoArgs(['--repo', '.', '--question', 'q', '--max-chars', '0'])).toThrow(/whole positive integer/)
   })
 
+  it('rejects a repository argument that embeds credentials', () => {
+    expect(() => parseRepoArgs(['--repo', 'https://user:token@github.com/a/b.git', '--question', 'q'])).toThrow(/must not embed credentials/)
+  })
+
+  it('redacts credentials from the replay command and quotes shell metacharacters', () => {
+    const command = realCommand(['--repo=https://user:token@github.com/a/b.git', '--question', 'Who uses $HOME?', '--dry-run'])
+    expect(command).not.toContain('token')
+    expect(command).toContain('--repo=https://github.com/a/b.git')
+    expect(command).toContain(`'Who uses $HOME?'`)
+    expect(command).not.toContain('--dry-run')
+  })
+
   it('rejects flags that only mean something in the other mode', () => {
     expect(() => parseRepoArgs(['--repo', '.', '--question', 'q', '--arm', 'full', '--top-k', '8'])).toThrow(/--top-k only applies/)
     expect(() => parseRepoArgs(['--repo', '.', '--question', 'q', '--arm', 'nope'])).toThrow(/--arm must be/)
+  })
+
+  it('detects a git checkout from a subdirectory', () => {
+    expect(hasGitAncestor('fixtures/controlled')).toBe(true)
+    expect(hasGitAncestor('/')).toBe(false)
+  })
+
+  it('rejects an output path that cannot be created', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'scopeproof-parent-'))
+    try {
+      const file = join(dir, 'README.md')
+      writeFileSync(file, 'x\n')
+      expect(() => assertSafeOut(join(file, 'child'), [dir], dir)).toThrow(/not a directory/)
+      expect(() => assertSafeOut(file, [dir], dir)).toThrow(/existing file/)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects a dangling output symlink', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'scopeproof-dangling-'))
+    try {
+      const out = join(dir, 'out')
+      mkdirSync(out)
+      symlinkSync(join(dir, 'missing-target'), join(out, 'results.json'))
+      expect(() => assertSafeOut(out, [dir], dir)).toThrow(/symlink/)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })
 

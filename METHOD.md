@@ -15,7 +15,7 @@ measured request, so a reader can check them against the results.
 | `temperature` | `1` | the only value Savant accepts |
 | System prompt, question, JSON schema | byte-identical across arms | the context is the only variable |
 | Retrieval | BM25, 800-token chunks, 100-token overlap, top-8 | ordinary defaults; not tuned against these questions |
-| Retrieval sensitivity | top-20 re-run on every multi-file case | if the gap closes with budget, say so |
+| Retrieval sensitivity | top-20 re-run on the four controlled multi-file cases (M1–M4) | if the gap closes with budget, say so |
 | Answer key | written before the first request and corrected twice after measurement, each correction disclosed with its effect | cannot be edited to fit an answer without saying so |
 | Direct-lookup controls | 2 of 8 questions | if retrieval could not win *any* question, the comparison would be suspect |
 | Both arms' failures | published | a case where full context loses is reported like any other |
@@ -73,8 +73,8 @@ depends on our judgement of what "should" break.
   never wrote, so M4's registry paths are static wiring.
 - **Tolerance.** Every case matches a location within ±2 lines. Exact-line matching, computed from
   the same stored answers: M1 full 70.8% (87.5%), M3 retrieval top-8 70.0% (90.0%), M4 top-20
-  60.0% (80.0%), H2 retrieval 75.0% (100.0%); the other cases are unchanged. No case moves toward
-  retrieval under the stricter rule.
+  60.0% (80.0%), H2 retrieval 75.0% (100.0%); the other cases are unchanged. Exact matching narrows
+  M1's lead, turns the H2 and M4 top-20 ties into full-context wins, and produces no retrieval win.
 
 ## 4. What would change the conclusion
 

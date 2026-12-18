@@ -66,7 +66,7 @@ The four axes are equally weighted in the published rules; the tie-break is use 
 | Axis | Where it is proven | Artefact |
 |---|---|---|
 | Use of long context | 863,188 measured prompt tokens in a single request over 385 files; no chunking, no retrieval; both arms identical otherwise | `results/manifest.json`, `results/results.json`, README §5, report KPI row |
-| Technical execution | frozen corpora (commit pin + sha256 lock), ground truth re-resolved every run, citation verification, 76 offline tests, deterministic report build | `src/*.ts`, `test/*.test.ts`, `fixtures/controlled.lock.json` |
+| Technical execution | frozen corpora (commit pin + sha256 lock), ground truth re-resolved every run, citation verification, 84 offline tests, deterministic report build | `src/*.ts`, `test/*.test.ts`, `fixtures/controlled.lock.json` |
 | Usefulness | the question it answers (change impact), the missing-call-site list with `file:line`, the honest statement of when retrieval is the right tool, and a generic `--repo` mode a judge can point at their own tree with their own question | report "Missing evidence" and "Run it on your own repository", README §1 and §4 |
 | Originality | the contest's own tie-break axis turned into a measuring instrument, including the published cases where retrieval ties on recall or wins on cost | report "Recall against ground truth" (four ties, M4 top-20), README §1 |
 

@@ -251,9 +251,10 @@ asserts the 28-request plan, the 12-entry M1 answer key and all 28 stored record
 1. The gap is not "long context always wins". It is specific: a value that crosses package
    boundaries through an alias, a resolver and a registry is invisible to a chunk retriever
    even when the retriever is given 2× budget.
-2. Retrieval misses are *silent*: answers stay fluent, citations stay valid for the lines they
-   cite, and the omitted call sites simply never appear. Recall against ground truth is the
-   only thing that surfaces them — which is why the tool exists.
+2. Retrieval misses are *silent in the citations they do give*: every quote verifies, the answer
+   stays fluent, and the omitted call sites never appear. A model may even say that some paths are
+   not in its context — the M1 top-8 answers do — which is an admission, not a recall score.
+   Recall against ground truth is the only thing that surfaces the rest, which is why the tool exists.
 3. Full context is not free: 17–166× the input tokens, and 3.6–131 s per question on this
    machine.
 
@@ -284,8 +285,8 @@ asserts the 28-request plan, the 12-entry M1 answer key and all 28 stored record
   | D1, D2, M2, H1 | unchanged | unchanged | — |
 
   Parentheses are the published tolerant figures. The tolerance gives credit for citing a call
-  site one or two lines away; under exact matching no case moves toward retrieval (the M4 top-20
-  tie becomes a full-context win).
+  site one or two lines away. Exact matching narrows M1's lead (62.5 → 45.8 points), turns the
+  H2 and M4 top-20 ties into full-context wins, and still yields no retrieval win.
 - Two M1 key entries (the plugin's alias fallback and the wrapper's `?? DEFAULT_RETRY_COUNT`)
   are defensive paths that the current resolver makes unreachable at runtime. They are kept
   because the metric is static reachability of the default, and that is stated with the key.

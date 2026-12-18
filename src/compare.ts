@@ -19,6 +19,7 @@
  */
 
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
+import type { Stats } from 'node:fs'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { estTokens, serialize, corpusStats } from './corpus.ts'
 import { DEFAULT_TOP_K, buildIndex, retrieveFromIndex, retrievedTokens } from './retrieve.ts'
@@ -240,6 +241,11 @@ export function parseRepoArgs(argv: string[]): RepoOptions {
   }
   const repo = values.get('repo')
   if (!repo) throw new Error(`--repo is required\n\n${USAGE}`)
+  // A URL with credentials would be printed by the runner, stored in the clone's remote
+  // and echoed back on failure. Use a credential helper instead.
+  if (/\/\/[^/@\s]+@/.test(repo)) {
+    throw new Error('--repo must not embed credentials; configure a git credential helper or use an unauthenticated URL')
+  }
   const question = values.get('question')?.trim()
   if (!question) throw new Error(`--question is required (one question about this tree)\n\n${USAGE}`)
   const armValue = values.get('arm') ?? 'both'
@@ -319,16 +325,38 @@ export function assertSafeOut(out: string, repoRoots: string[], projectRoot: str
       }
     }
   }
-  if (existsSync(abs)) {
-    const st = lstatSync(abs)
-    if (!st.isDirectory()) {
-      throw new Error(`--out must be a directory or a new path, not an existing ${st.isSymbolicLink() ? 'symlink' : 'file'}`)
+  // lstat, not existsSync: a dangling symlink is still a destination we must not follow.
+  const statOrNull = (path: string): Stats | null => {
+    try {
+      return lstatSync(path)
+    } catch {
+      return null
+    }
+  }
+  const self = statOrNull(abs)
+  if (self !== null && !self.isDirectory()) {
+    throw new Error(`--out must be a directory or a new path, not an existing ${self.isSymbolicLink() ? 'symlink' : 'file'}`)
+  }
+  if (self === null) {
+    // The nearest existing ancestor must be a directory, otherwise the directory can
+    // never be created — and that would only surface after the paid requests.
+    let parent = dirname(abs)
+    for (;;) {
+      const st = statOrNull(parent)
+      if (st !== null) {
+        if (!st.isDirectory()) throw new Error(`--out cannot be created: ${parent} is not a directory`)
+        break
+      }
+      const next = dirname(parent)
+      if (next === parent) break
+      parent = next
     }
   }
   for (const name of ['results.json', 'summary.md']) {
     const file = join(abs, name)
-    if (existsSync(file) && lstatSync(file).isSymbolicLink()) {
-      throw new Error(`--out/${name} is a symlink; refusing to write through it`)
+    const st = statOrNull(file)
+    if (st !== null && !st.isFile()) {
+      throw new Error(`--out/${name} is a ${st.isSymbolicLink() ? 'symlink' : 'non-regular file'}; refusing to write through it`)
     }
   }
   return abs
@@ -349,7 +377,7 @@ function shellQuote(arg: string): string {
 }
 
 /** Re-quote the original arguments for the "run it for real" hint, minus --dry-run. */
-function realCommand(argv: string[]): string {
+export function realCommand(argv: string[]): string {
   const kept = argv.filter((arg) => arg !== '--dry-run')
   return `bun run bench ${kept.map(shellQuote).join(' ')}`
 }

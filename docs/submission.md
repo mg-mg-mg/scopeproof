@@ -80,7 +80,7 @@ judge-facing part: the same CLI runs the comparison on any repository, no answer
   context (63.6%), full arm 26.5× the retrieval arm's input tokens. Evidence: `docs/repo-demo.json`,
   section "Run it on your own repository" on the report page.
 - `bun run verify` — all 38 ground-truth anchors resolve against both frozen corpora (M1 carries 12 of them).
-- `bun test` — 76 tests pass, including the integrity guard for the published benchmark
+- `bun test` — 84 tests pass, including the integrity guard for the published benchmark
   (28-request plan, 12-entry M1 key, all 28 stored records re-scored from their raw responses)
   and generic `--repo` loading, output isolation and CLI hardening.
 - 28 measured requests stored with raw responses, `usage`, latency and truncation flags. Scores were

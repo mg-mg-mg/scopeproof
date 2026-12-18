@@ -199,6 +199,12 @@ export function parseArgs(argv: string[]): { arms: ArmChoice; caseIds: string; r
     args.set(key, next)
     i++
   }
+  if (flags.has('default-plan')) {
+    const conflicting = ['arm', 'case', 'repeat', 'top-k', 'repeat-index'].filter((key) => args.has(key))
+    if (conflicting.length > 0) {
+      throw new Error(`--default-plan already fixes the plan; drop ${conflicting.map((k) => `--${k}`).join(', ')}`)
+    }
+  }
   const arms = (args.get('arm') ?? 'both') as ArmChoice
   if (!['both', 'full', 'retrieval'].includes(arms)) throw new Error(`--arm must be both, full or retrieval`)
   const repeat = wholeInt('repeat', args.get('repeat'), 1, 1)

@@ -166,4 +166,16 @@ describe('published benchmark integrity', () => {
     expect(() => parseArgs(['--repeat-index', 'x'])).toThrow(/whole number/)
     expect(() => parseArgs(['--concurrency', '9'])).toThrow(/between 1 and 6/)
   })
+
+  it('refuses to combine --default-plan with options it would silently ignore', () => {
+    expect(() => parseArgs(['--default-plan', '--arm', 'retrieval'])).toThrow(/--default-plan already fixes the plan/)
+    expect(() => parseArgs(['--default-plan', '--top-k', '1'])).toThrow(/--default-plan already fixes the plan/)
+    expect(() => parseArgs(['--default-plan', '--case', 'M1'])).toThrow(/--default-plan already fixes the plan/)
+  })
+
+  it('records both retrieval budgets for a fresh default plan', async () => {
+    const { defaultSpecs, retrievalBudgets } = await import('../src/run.ts')
+    expect(retrievalBudgets(defaultSpecs(cases), 8)).toEqual({ topK: 8, sensitivityTopK: 20 })
+    expect(retrievalBudgets([{ caseId: 'D1', arm: 'retrieval', repeat: 1, topK: 8 }], 8)).toEqual({ topK: 8 })
+  })
 })

@@ -10,7 +10,7 @@
 
 import { createHash } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { join, relative, resolve, sep } from 'node:path'
+import { dirname, join, relative, resolve, sep } from 'node:path'
 import { estTokens, normaliseText, sha256, splitLines } from './corpus.ts'
 import type { Source } from './types.ts'
 
@@ -59,6 +59,17 @@ export interface LoadedRepo {
   info: RepoInfo
   sources: Source[]
   warnings: string[]
+}
+
+/** True when this directory or any parent carries a .git entry. */
+export function hasGitAncestor(dir: string): boolean {
+  let current = resolve(dir)
+  for (;;) {
+    if (existsSync(join(current, '.git'))) return true
+    const parent = dirname(current)
+    if (parent === current) return false
+    current = parent
+  }
 }
 
 export function isRemote(target: string): boolean {
@@ -134,6 +145,9 @@ export function cloneRepo(url: string, ref: string | null, refresh: boolean): { 
     rmSync(fresh, { recursive: true, force: true })
     throw new Error(`git clone ${redactUrl(url)} failed: ${(redactUrl(stderrOf(proc)) ?? "").slice(0, 400)}`)
   }
+  // Never keep embedded credentials in the cached clone's remote.
+  const safeUrl = redactUrl(url) ?? url
+  if (safeUrl !== url) Bun.spawnSync(['git', '-C', fresh, 'remote', 'set-url', 'origin', safeUrl])
   rmSync(dir, { recursive: true, force: true })
   const moved = Bun.spawnSync(['mv', fresh, dir])
   if (moved.exitCode !== 0) throw new Error(`could not activate the clone: ${stderrOf(moved)}`)
@@ -213,9 +227,9 @@ export function loadRepo(target: string, options: LoadOptions = {}): LoadedRepo 
   }
 
   const insideGit = git(root, ['rev-parse', '--is-inside-work-tree']).ok
-  if (!insideGit && existsSync(join(root, '.git'))) {
-    // A .git directory that git itself cannot read: walking would ignore .gitignore.
-    throw new Error(`${root} has a .git directory but git cannot read it; refusing to walk it`)
+  if (!insideGit && hasGitAncestor(root)) {
+    // Inside a checkout but git cannot answer: walking would ignore .gitignore.
+    throw new Error(`${root} is inside a git checkout but git cannot read it; refusing to walk it`)
   }
   const isGit = insideGit
   let head: string | null = null
