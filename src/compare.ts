@@ -18,7 +18,7 @@
  * the same scoring code as the published benchmark.
  */
 
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { accessSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import type { Stats } from 'node:fs'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { estTokens, serialize, corpusStats } from './corpus.ts'
@@ -345,6 +345,12 @@ export function assertSafeOut(out: string, repoRoots: string[], projectRoot: str
       const st = statOrNull(parent)
       if (st !== null) {
         if (!st.isDirectory()) throw new Error(`--out cannot be created: ${parent} is not a directory`)
+        // Say it now, on a dry run too, rather than after the requests are paid for.
+        try {
+          accessSync(parent, constants.W_OK)
+        } catch {
+          throw new Error(`--out cannot be created: ${parent} is not writable`)
+        }
         break
       }
       const next = dirname(parent)

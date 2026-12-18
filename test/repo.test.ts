@@ -266,8 +266,14 @@ describe('output isolation', () => {
   })
 
   it('allows the default output directory and anything else', () => {
-    expect(assertSafeOut(`${root}/out/express-abc1234`, [root])).toBe(`${root}/out/express-abc1234`)
-    expect(assertSafeOut('/tmp/scopeproof-run', [root])).toBe('/tmp/scopeproof-run')
+    const base = mkdtempSync(join(tmpdir(), 'scopeproof-allow-'))
+    try {
+      const out = join(base, 'out', 'express-abc1234')
+      expect(assertSafeOut(out, [base])).toBe(out)
+      expect(assertSafeOut(join(tmpdir(), `scopeproof-run-${process.pid}`), [base])).toBe(join(tmpdir(), `scopeproof-run-${process.pid}`))
+    } finally {
+      rmSync(base, { recursive: true, force: true })
+    }
   })
 })
 
