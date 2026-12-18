@@ -99,8 +99,9 @@ A gold entry is not a line number; it is **the line that contains this exact str
 
 `bun run verify` resolves every anchor on every run and fails if a string is missing or appears
 twice in a file. Citation checking is the same idea in reverse: a model's quote must exist at
-the line it cited (whitespace-normalised, `±2` line tolerance), so an invented `file:line` is
-counted as invalid instead of being taken on faith.
+the line it cited (whitespace-normalised; the quote may start up to two lines before the cited
+line and run up to three lines past it, and a quote that contains the cited line counts too), so
+an invented `file:line` is counted as invalid instead of being taken on faith.
 
 ### The two arms differ only in context
 
@@ -119,7 +120,7 @@ line number can be checked mechanically.
 | Answer location | any `file:line` the model named, whether it put it in `affected` or in `citations` — both are checked against ground truth and against the source |
 | File recall | ground-truth files the model named at all / ground-truth files |
 | Evidence completeness | required chain files cited / required chain files (per case) |
-| Citation validity | quotes that appear from two lines before the cited line to three lines after it / quotes given (a quote that wraps across lines still counts) |
+| Citation validity | quotes that appear in that six-line window (or that contain the cited line) / quotes given |
 | Cost | `usage.prompt_tokens`, measured wall time, truncation flag |
 
 ---
@@ -192,8 +193,9 @@ Savant settings used for every published number:
 - **Correction, published rather than folded in:** the first pass of the answer key for M1 listed
   8 of the 11 call sites that inherit the default. An internal audit caught it; the key was
   corrected and every score was recomputed from the stored responses with `bun run rescore`
-  (no new model calls). The stricter first key made full context look better (93.8%) and
-  retrieval look better (25.0%) than the corrected key does.
+  (no new model calls). The incomplete first key flattered retrieval (25.0% vs the corrected
+  18.2%) and understated full context (93.8% vs 95.5%), because both arms were scored against a
+  smaller, easier-to-hit answer set.
 
 ---
 

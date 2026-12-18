@@ -48,13 +48,14 @@ depends on our judgement of what "should" break.
   `affected` would penalise a model that names a call site once as evidence. The rule is stated in
   README §2 and in the report's limits.
 - **When a quote verifies.** The quoted text must appear from two lines before the cited line to
-  three lines after it. Statements wrap and models cite a statement's first line; the same ±2
-  tolerance applies to matching a call site.
+  three lines after it, or when the quote itself contains the cited line. Statements wrap and
+  models cite a statement's first line; matching a call site uses the same ±2 tolerance on its
+  line number.
 - **Correction.** The first version of the M1 answer key listed 8 of the 11 call sites that
   inherit the retry default. An internal audit found the omission, the key was corrected, and every
   score was recomputed from the stored responses with `bun run rescore` — no new model calls. The
-  incorrect key made full context look better (93.8%) and retrieval look better (25.0%) than the
-  corrected key does (95.5% and 18.2%). Both the error and the recomputation are in the repository
+  incomplete key flattered retrieval (25.0% against the corrected 18.2%) and understated full
+  context (93.8% against 95.5%), because a smaller answer set is easier to hit. Both the error and the recomputation are in the repository
   history.
 
 ## 4. What would change the conclusion

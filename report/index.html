@@ -287,7 +287,7 @@
       <li>Retrieval is BM25 with 800-token chunks, 100-token overlap and top-8, plus one top-20 sensitivity run per multi-file case; a stronger retriever (hybrid, reranked, graph-aware) would narrow the gap and is the honest next experiment.</li>
       <li>The controlled corpus is synthetic and its answer key is known by construction. The real-repository cases use a pinned public commit; only the non-test modules that reference the symbol are counted.</li>
       <li>A location counts as an answer whether the model put it in <code>affected</code> or in <code>citations</code>: both are checked against ground truth and against the source. Only the strict <code>affected</code> field would under-count answers that name a location once as evidence.</li>
-      <li>A quote verifies when it appears within the four lines from two before the cited line to three after it (statements wrap, and models cite a statement's first line); the ±2 tolerance is the same window used for matching a call site.</li>
+      <li>A quote verifies when it appears in the six lines from two before the cited line to three after it, or when the quote contains the cited line (statements wrap, and models cite a statement's first line). Matching a call site uses a ±2 tolerance on its line number.</li>
       <li>Answers whose JSON was cut off are closed at the last complete item and the run is flagged; truncation is reported, never hidden. Scores are recomputed from the stored responses whenever the answer key or a rule changes — the model is never re-asked.</li>
       <li>Both arms received the same system prompt, question, output schema, reasoning effort and output budget. Only the context differs.</li>
     </ul>

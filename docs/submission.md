@@ -32,7 +32,7 @@ Attach 2–4 images from `docs/screenshots/` (the contest accepts screenshots in
 1. `01-recall-table.png` — the headline comparison table
 2. `03-ground-truth-per-arm.png` — ground truth with ✔/✘ per arm
 3. `04-two-answers.png` — the two answers side by side (the retrieval answer admits the call sites' paths are not in its context)
-4. `02-missing-evidence.png` — the six call sites retrieval never saw
+4. `02-missing-evidence.png` — the nine call sites retrieval never saw
 
 Recommended: post the main post, then reply with the live report:
 
@@ -69,7 +69,7 @@ Ground truth, per-line citation checks, and the cases where retrieval wins: mg-m
 ## 5. What is already verified
 
 - Repository is public, `main` is pushed, Pages is live and renders the report.
-- `bun run verify` — all 20 ground-truth anchors resolve against both frozen corpora (M1 now carries 11).
+- `bun run verify` — all 35 ground-truth anchors resolve against both frozen corpora (M1 carries 11 of them).
 - `bun test` — 36 tests pass.
 - 28 measured requests stored with raw responses, `usage`, latency and truncation flags. Scores were
   recomputed from those stored responses (`bun run rescore`) after the answer key was corrected;

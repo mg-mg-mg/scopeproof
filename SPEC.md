@@ -78,5 +78,6 @@ The four axes are equally weighted in the published rules; the tie-break is use 
 - [x] Citation validity checked line by line
 - [x] Offline tests green (`bun test`)
 - [x] Static report reproducible without network (`bun run report`)
-- [x] Public X post with repo link, demo and the two required hashtags
-- [x] Entry form submitted with the same links
+- [x] X post copy prepared with repo link, demo and the two required hashtags (`docs/submission.md`)
+- [ ] X post published (owner action)
+- [ ] Entry form submitted with the same links (owner action)
