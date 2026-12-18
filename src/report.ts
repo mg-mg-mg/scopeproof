@@ -95,14 +95,14 @@ function aggregate(views: CaseView[]): { fullMulti: number; retMulti: number; fu
   const multi = views.filter((v) => v.def.kind === 'multi' && v.def.corpus === 'controlled')
   const direct = views.filter((v) => v.def.kind === 'direct')
   const repo = views.filter((v) => v.def.corpus === 'hono')
-  const fullTok = multi.map((v) => v.full?.promptTokens ?? 0)
-  const retTok = multi.map((v) => v.retrieval?.promptTokens ?? 1)
+  const fullTok = multi.reduce((sum, v) => sum + (v.full?.promptTokens ?? 0), 0)
+  const retTok = multi.reduce((sum, v) => sum + (v.retrieval?.promptTokens ?? 0), 0)
   return {
     fullMulti: mean(multi.map((v) => v.full?.recall ?? 0)),
     retMulti: mean(multi.map((v) => v.retrieval?.recall ?? 0)),
     fullDirect: mean(direct.map((v) => v.full?.recall ?? 0)),
     retDirect: mean(direct.map((v) => v.retrieval?.recall ?? 0)),
-    tokenRatio: mean(fullTok.map((tok, i) => tok / (retTok[i] ?? 1))),
+    tokenRatio: retTok === 0 ? 0 : fullTok / retTok,
     fullHono: mean(repo.map((v) => v.full?.recall ?? 0)),
     retHono: mean(repo.map((v) => v.retrieval?.recall ?? 0)),
   }
@@ -120,9 +120,9 @@ function missingPanel(views: CaseView[]): string {
     .join('')
   return `<section class="missing">
     <h2>Missing evidence — what retrieval never saw</h2>
-    <p class="lead">Case <span class="cid">M1</span>, retrieval arm top-8, repeat ${worst.repeat}. The model was asked which call sites stop retrying when the default changes from 3 to 0. It answered, and its citations were valid, but these ground-truth call sites never appeared in the context it was given.</p>
+    <p class="lead">Case <span class="cid">M1</span>, retrieval arm top-8, repeat ${worst.repeat}. The model was asked which call sites stop retrying when the default changes from 3 to 0. It answered, and ${score.citationsValid} of its ${score.citationsCount} quotes verified against the cited lines, but these ground-truth call sites never appeared in the context it was given.</p>
     <ul class="misslist">${missed}</ul>
-    <p class="caption">Full-context arm on the same question: ${pct(target.full?.recall ?? 0)} recall over ${target.full?.runs ?? 0} run(s).</p>
+    <p class="caption">Full-context arm on the same question: ${pct(target.full?.recall ?? 0)} recall over ${target.full?.runs ?? 0} run(s); retrieval ${pct(score.recall)} over the same question at top-8, ${pct(target.k20?.recall ?? 0)} at top-20.</p>
   </section>`
 }
 
@@ -308,7 +308,9 @@ export function render(manifest: Manifest, results: Results): string {
       <li>Eight questions, one model, one temperature, one retrieval configuration. This is a demonstration of a method, not a survey of RAG.</li>
       <li>Retrieval is BM25 with ${manifest.retrieval.chunkTokens}-token chunks, ${manifest.retrieval.overlapTokens}-token overlap and top-8, plus one top-20 sensitivity run per multi-file case; a stronger retriever (hybrid, reranked, graph-aware) would narrow the gap and is the honest next experiment.</li>
       <li>The controlled corpus is synthetic and its answer key is known by construction. The real-repository cases use a pinned public commit; only the non-test modules that reference the symbol are counted.</li>
-      <li>Answers whose JSON was cut off are closed at the last complete item and the run is flagged; truncation is reported, never hidden.</li>
+      <li>A location counts as an answer whether the model put it in <code>affected</code> or in <code>citations</code>: both are checked against ground truth and against the source. Only the strict <code>affected</code> field would under-count answers that name a location once as evidence.</li>
+      <li>A quote verifies when it appears within the four lines from two before the cited line to three after it (statements wrap, and models cite a statement's first line); the ±2 tolerance is the same window used for matching a call site.</li>
+      <li>Answers whose JSON was cut off are closed at the last complete item and the run is flagged; truncation is reported, never hidden. Scores are recomputed from the stored responses whenever the answer key or a rule changes — the model is never re-asked.</li>
       <li>Both arms received the same system prompt, question, output schema, reasoning effort and output budget. Only the context differs.</li>
     </ul>
   </section>

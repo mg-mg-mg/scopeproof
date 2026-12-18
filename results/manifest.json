@@ -73,34 +73,14 @@
       "question": "If DEFAULT_RETRY_COUNT changes from 3 to 0, which call sites stop retrying? List every affected call site with its file and line.",
       "gold": [
         {
-          "path": "packages/config/src/index.ts",
-          "contains": "const retryCount = overrides.retryCount ?? DEFAULT_RETRY_COUNT",
-          "role": "resolver merges the default"
-        },
-        {
-          "path": "packages/core/src/retry/withRetry.ts",
-          "contains": "const retries = resolved.retryCount ?? DEFAULT_RETRY_COUNT",
-          "role": "wrapper fallback"
-        },
-        {
-          "path": "packages/plugins/src/retryPlugin.ts",
-          "contains": "const retries = policy.retryCount ?? DEFAULT_RETRIES",
-          "role": "plugin reads the alias"
-        },
-        {
-          "path": "packages/legacy/src/billingClient.ts",
-          "contains": "retries: DEFAULT_RETRIES,",
-          "role": "legacy client passes the alias into its transport"
-        },
-        {
-          "path": "packages/jobs/src/queueWorker.ts",
-          "contains": "const policy = resolvePolicy()",
-          "role": "worker inherits the resolved default"
-        },
-        {
           "path": "packages/api/src/orders.ts",
           "contains": "await withRetry(() => postOrder(payload))",
           "role": "order service inherits the default"
+        },
+        {
+          "path": "packages/api/src/orders.ts",
+          "contains": "withRetry(() => send({ url: `https://orders.internal/${orderId}`",
+          "role": "cancel path inherits the default"
         },
         {
           "path": "packages/api/src/payments.ts",
@@ -108,9 +88,44 @@
           "role": "payment service inherits the default"
         },
         {
+          "path": "packages/api/src/payments.ts",
+          "contains": "withRetry(() => send({ url: `https://payments.internal/${paymentId}/refund`",
+          "role": "refund path inherits the default"
+        },
+        {
           "path": "packages/cli/src/commands/sync.ts",
           "contains": "const { retryCount } = resolvePolicy(envOverrides)",
           "role": "sync command inherits the default"
+        },
+        {
+          "path": "packages/config/src/index.ts",
+          "contains": "const retryCount = overrides.retryCount ?? DEFAULT_RETRY_COUNT",
+          "role": "resolver merges the default"
+        },
+        {
+          "path": "packages/core/src/http/request.ts",
+          "contains": "return withRetry(async () => {",
+          "role": "shared HTTP helper retries with the default"
+        },
+        {
+          "path": "packages/core/src/retry/withRetry.ts",
+          "contains": "const retries = resolved.retryCount ?? DEFAULT_RETRY_COUNT",
+          "role": "wrapper fallback"
+        },
+        {
+          "path": "packages/jobs/src/queueWorker.ts",
+          "contains": "const policy = resolvePolicy()",
+          "role": "worker inherits the resolved default"
+        },
+        {
+          "path": "packages/legacy/src/billingClient.ts",
+          "contains": "retries: DEFAULT_RETRIES,",
+          "role": "legacy client passes the alias into its transport"
+        },
+        {
+          "path": "packages/plugins/src/retryPlugin.ts",
+          "contains": "const retries = policy.retryCount ?? DEFAULT_RETRIES",
+          "role": "plugin reads the alias"
         }
       ],
       "requiredPaths": [
@@ -326,34 +341,14 @@
     ],
     "M1": [
       {
-        "path": "packages/config/src/index.ts",
-        "line": 15,
-        "role": "resolver merges the default"
-      },
-      {
-        "path": "packages/core/src/retry/withRetry.ts",
-        "line": 23,
-        "role": "wrapper fallback"
-      },
-      {
-        "path": "packages/plugins/src/retryPlugin.ts",
-        "line": 19,
-        "role": "plugin reads the alias"
-      },
-      {
-        "path": "packages/legacy/src/billingClient.ts",
-        "line": 16,
-        "role": "legacy client passes the alias into its transport"
-      },
-      {
-        "path": "packages/jobs/src/queueWorker.ts",
-        "line": 11,
-        "role": "worker inherits the resolved default"
-      },
-      {
         "path": "packages/api/src/orders.ts",
         "line": 15,
         "role": "order service inherits the default"
+      },
+      {
+        "path": "packages/api/src/orders.ts",
+        "line": 19,
+        "role": "cancel path inherits the default"
       },
       {
         "path": "packages/api/src/payments.ts",
@@ -361,9 +356,44 @@
         "role": "payment service inherits the default"
       },
       {
+        "path": "packages/api/src/payments.ts",
+        "line": 20,
+        "role": "refund path inherits the default"
+      },
+      {
         "path": "packages/cli/src/commands/sync.ts",
         "line": 15,
         "role": "sync command inherits the default"
+      },
+      {
+        "path": "packages/config/src/index.ts",
+        "line": 15,
+        "role": "resolver merges the default"
+      },
+      {
+        "path": "packages/core/src/http/request.ts",
+        "line": 14,
+        "role": "shared HTTP helper retries with the default"
+      },
+      {
+        "path": "packages/core/src/retry/withRetry.ts",
+        "line": 23,
+        "role": "wrapper fallback"
+      },
+      {
+        "path": "packages/jobs/src/queueWorker.ts",
+        "line": 11,
+        "role": "worker inherits the resolved default"
+      },
+      {
+        "path": "packages/legacy/src/billingClient.ts",
+        "line": 16,
+        "role": "legacy client passes the alias into its transport"
+      },
+      {
+        "path": "packages/plugins/src/retryPlugin.ts",
+        "line": 19,
+        "role": "plugin reads the alias"
       }
     ],
     "M2": [
@@ -489,10 +519,94 @@
   },
   "plan": [
     {
+      "caseId": "D1",
+      "arm": "full",
+      "repeat": 1,
+      "topK": 0
+    },
+    {
+      "caseId": "D1",
+      "arm": "retrieval",
+      "repeat": 1,
+      "topK": 8
+    },
+    {
+      "caseId": "D2",
+      "arm": "full",
+      "repeat": 1,
+      "topK": 0
+    },
+    {
+      "caseId": "D2",
+      "arm": "retrieval",
+      "repeat": 1,
+      "topK": 8
+    },
+    {
+      "caseId": "H1",
+      "arm": "full",
+      "repeat": 1,
+      "topK": 0
+    },
+    {
+      "caseId": "H1",
+      "arm": "retrieval",
+      "repeat": 1,
+      "topK": 8
+    },
+    {
+      "caseId": "H2",
+      "arm": "full",
+      "repeat": 1,
+      "topK": 0
+    },
+    {
+      "caseId": "H2",
+      "arm": "retrieval",
+      "repeat": 1,
+      "topK": 8
+    },
+    {
+      "caseId": "M1",
+      "arm": "full",
+      "repeat": 1,
+      "topK": 0
+    },
+    {
+      "caseId": "M1",
+      "arm": "retrieval",
+      "repeat": 1,
+      "topK": 8
+    },
+    {
       "caseId": "M1",
       "arm": "retrieval",
       "repeat": 1,
       "topK": 20
+    },
+    {
+      "caseId": "M1",
+      "arm": "full",
+      "repeat": 2,
+      "topK": 0
+    },
+    {
+      "caseId": "M1",
+      "arm": "retrieval",
+      "repeat": 2,
+      "topK": 8
+    },
+    {
+      "caseId": "M2",
+      "arm": "full",
+      "repeat": 1,
+      "topK": 0
+    },
+    {
+      "caseId": "M2",
+      "arm": "retrieval",
+      "repeat": 1,
+      "topK": 8
     },
     {
       "caseId": "M2",
@@ -501,16 +615,77 @@
       "topK": 20
     },
     {
+      "caseId": "M2",
+      "arm": "full",
+      "repeat": 2,
+      "topK": 0
+    },
+    {
+      "caseId": "M2",
+      "arm": "retrieval",
+      "repeat": 2,
+      "topK": 8
+    },
+    {
+      "caseId": "M3",
+      "arm": "full",
+      "repeat": 1,
+      "topK": 0
+    },
+    {
+      "caseId": "M3",
+      "arm": "retrieval",
+      "repeat": 1,
+      "topK": 8
+    },
+    {
       "caseId": "M3",
       "arm": "retrieval",
       "repeat": 1,
       "topK": 20
     },
     {
+      "caseId": "M3",
+      "arm": "full",
+      "repeat": 2,
+      "topK": 0
+    },
+    {
+      "caseId": "M3",
+      "arm": "retrieval",
+      "repeat": 2,
+      "topK": 8
+    },
+    {
+      "caseId": "M4",
+      "arm": "full",
+      "repeat": 1,
+      "topK": 0
+    },
+    {
+      "caseId": "M4",
+      "arm": "retrieval",
+      "repeat": 1,
+      "topK": 8
+    },
+    {
       "caseId": "M4",
       "arm": "retrieval",
       "repeat": 1,
       "topK": 20
+    },
+    {
+      "caseId": "M4",
+      "arm": "full",
+      "repeat": 2,
+      "topK": 0
+    },
+    {
+      "caseId": "M4",
+      "arm": "retrieval",
+      "repeat": 2,
+      "topK": 8
     }
-  ]
+  ],
+  "rescoredAt": "2026-12-18T02:20:21.069Z"
 }

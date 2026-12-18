@@ -23,8 +23,8 @@ difference between the two runs is the context: top-8 BM25 chunks, or every file
 |---|---|---:|---:|---:|
 | D1 — where is the compiled retry default declared | direct | **100%** | **100%** | — |
 | D2 — what the policy doc states | direct | **100%** | **100%** | — |
-| M1 — which call sites stop retrying if the default becomes 0 | multi-file | **93.8%** | 25.0% | 50.0% |
-| M2 — which modules read the value through a compatibility alias | multi-file | **100%** | **100%** | — |
+| M1 — which call sites stop retrying if the default becomes 0 | multi-file | **95.5%** | 18.2% | 36.4% |
+| M2 — which modules read the value through a compatibility alias | multi-file | **100%** | **100%** | **100%** |
 | M3 — which tests fail and on which assertion | multi-file | **100%** | 90.0% | **100%** |
 | M4 — which paths reach the plugin through a registry | multi-file | 66.7% | 66.7% | **100%** |
 | H1 — trace `serveStatic` from request path to file (hono) | real repo | **100%** | 62.5% | — |
@@ -32,18 +32,20 @@ difference between the two runs is the context: top-8 BM25 chunks, or every file
 
 What the numbers say, including the parts that do not flatter the headline:
 
-- **Cross-package inheritance is where retrieval breaks.** In M1 the retry default reaches nine
-  call sites across five packages, two of them through an alias and one through a plugin
-  registry. Retrieval never saw 6 of 8 ground-truth call sites at top-8, and it still missed
-  half of them at top-20 with 2.1× the context. Full context found all but one line.
+- **Cross-package inheritance is where retrieval breaks.** In M1 the retry default reaches
+  eleven call sites across six packages, two of them through a compatibility alias and one
+  through a plugin registry. Retrieval never saw 9 of the 11 ground-truth call sites at top-8,
+  and still missed 7 of 11 at top-20 with 2.1× the context. Full context found 10.5 of 11 on
+  average (one run 11/11, one 10/11).
 - **Retrieval is not a straw man.** It matched full context on both direct lookups, on the
   alias question, on the real-repository symbol question, and it *beat* full context at
   top-20 on M4. It costs **16× less input** on the controlled corpus (2.1k vs 33.6k prompt
   tokens) and **165× less** on the real repository (5.2k vs 863k).
-- **Precision is low for both arms** (25–83%). Both models over-cite. That is reported rather
-  than hidden: see the precision column in the [report](report/index.html).
+- **Precision is modest for both arms** (15–83%). Both models over-cite, and the arm that sees
+  more code names more locations. That is reported rather than hidden: see the precision column
+  in the [report](report/index.html).
 - **One request, 863,188 prompt tokens.** The hono runs put 385 files (2.48M characters) in a
-  single request with no chunking, no index, no map-reduce, and answered in 16–131 s.
+  single request with no chunking, no index, no map-reduce, and answered in 15.9 s and 130.9 s.
 - **Where the methods tie, cost decides.** For single-file lookups, retrieval is the right tool
   and ScopeProof says so.
 
@@ -114,9 +116,10 @@ line number can be checked mechanically.
 |---|---|
 | Recall | matched ground-truth lines / ground-truth lines (`path` equal, line within ±2) |
 | Precision | matched answers / all answer locations the model named |
+| Answer location | any `file:line` the model named, whether it put it in `affected` or in `citations` — both are checked against ground truth and against the source |
 | File recall | ground-truth files the model named at all / ground-truth files |
 | Evidence completeness | required chain files cited / required chain files (per case) |
-| Citation validity | quotes that exist at the cited line / quotes given |
+| Citation validity | quotes that appear from two lines before the cited line to three lines after it / quotes given (a quote that wraps across lines still counts) |
 | Cost | `usage.prompt_tokens`, measured wall time, truncation flag |
 
 ---
@@ -186,6 +189,11 @@ Savant settings used for every published number:
 - Answers whose JSON is cut off are closed at the last complete item and flagged in
   `results.json`; truncation is reported, never hidden.
 - Latency and token counts are from one Linux container, not a benchmark of Savant's service.
+- **Correction, published rather than folded in:** the first pass of the answer key for M1 listed
+  8 of the 11 call sites that inherit the default. An internal audit caught it; the key was
+  corrected and every score was recomputed from the stored responses with `bun run rescore`
+  (no new model calls). The stricter first key made full context look better (93.8%) and
+  retrieval look better (25.0%) than the corrected key does.
 
 ---
 

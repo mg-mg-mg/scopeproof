@@ -176,7 +176,10 @@ export function checkCitation(sources: Source[], item: AnswerItem): CitationChec
   }
   const quote = stripPrefix(item.quote)
   if (quote.length < 4) return { valid: false, reason: 'empty or too short quote' }
-  const window = source.lines.slice(Math.max(0, item.line - 1), Math.min(source.lines.length, item.line + 3))
+  // A quote may start on the cited line or up to two lines before it, and may run
+  // up to three lines past it: models cite the first line of a statement, or a
+  // sentence that wraps. Anything outside that window is an invalid citation.
+  const window = source.lines.slice(Math.max(0, item.line - 3), Math.min(source.lines.length, item.line + 3))
   const windowText = normaliseLine(window.map((line) => line.replace(/^\s*\d+:\s?/, '')).join(' '))
   const lineText = stripPrefix(source.lines[item.line - 1] ?? '')
   if (windowText.includes(quote)) return { valid: true, reason: 'quote found in cited window' }

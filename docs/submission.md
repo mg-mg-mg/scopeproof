@@ -17,12 +17,15 @@ Everything below is ready to paste. Only the personal fields and the posting its
 ```
 Same model. Same question. Different context.
 
-ScopeProof ran @subquadratic Savant twice on a 385-file repo: top-8 chunks vs one 863,188-token request.
+ScopeProof gave @subquadratic Savant a 385-file repo twice: top-8 chunks vs one 863,188-token request.
 
-Retrieval: 25% of call sites a default change breaks. Full context: 94%.
+Tracing one URL to one served file: retrieval 62.5%, full context 100%.
+
 github.com/mg-mg-mg/scopeproof
 #BuiltWithSavant #contest
 ```
+
+(273 weighted characters — fits. Numbers are the hono H1 case, so the post never mixes corpora.)
 
 Attach 2–4 images from `docs/screenshots/` (the contest accepts screenshots in place of a video):
 
@@ -34,9 +37,11 @@ Attach 2–4 images from `docs/screenshots/` (the contest accepts screenshots in
 Recommended: post the main post, then reply with the live report:
 
 ```
-Full report (open in a browser, no server): mg-mg-mg.github.io/scopeproof
+Behind it: a 101-file monorepo where one default reaches 11 call sites across 6 packages.
 
-8 questions, ground truth re-resolved on every run, every quote checked against the pinned commit. The misses and the ties are in there too.
+Retrieval: 18% recall. Full context: 95%.
+
+Ground truth, per-line citation checks, and the cases where retrieval wins: mg-mg-mg.github.io/scopeproof
 ```
 
 ## 3. Entry form — field by field
@@ -47,7 +52,7 @@ Full report (open in a browser, no server): mg-mg-mg.github.io/scopeproof
 | Email | **MG fills** — use the address that should receive winner mail |
 | Country of residence | **MG selects** (Republic of Korea) |
 | Project name | `ScopeProof` |
-| Short description (≤500 chars, 494) | `ScopeProof asks whether retrieval and full-repository context really answer change-impact questions. It runs the same model, question and budget twice — BM25 top-8 chunks vs one 863,188-token request over 385 files — then scores both against a ground truth re-resolved from the frozen commit on every run, verifying each quote at its cited line. On the cross-package case retrieval found 25% of the call sites a default change breaks; full context found 94%. Retrieval's wins are published too.` |
+| Short description (≤500 chars) | `ScopeProof asks whether retrieval and full-repository context really answer change-impact questions. It runs the same model, question and budget twice — BM25 top-8 chunks vs one 863,188-token request over 385 files — then scores both against a ground truth re-resolved from the frozen commit on every run, verifying each quote at its cited line. On a 101-file monorepo, retrieval found 18% of the call sites one default breaks; full context found 95%. Retrieval's wins are published too.` |
 | Public repo link | `https://github.com/mg-mg-mg/scopeproof` |
 | Link to your X post | paste the URL of the post after publishing |
 | 18+ / eligibility / rules checkbox | **MG checks** |
@@ -64,9 +69,11 @@ Full report (open in a browser, no server): mg-mg-mg.github.io/scopeproof
 ## 5. What is already verified
 
 - Repository is public, `main` is pushed, Pages is live and renders the report.
-- `bun run verify` — all 20 ground-truth anchors resolve against both frozen corpora.
+- `bun run verify` — all 20 ground-truth anchors resolve against both frozen corpora (M1 now carries 11).
 - `bun test` — 36 tests pass.
-- 28 measured requests stored with raw responses, `usage`, latency and truncation flags.
+- 28 measured requests stored with raw responses, `usage`, latency and truncation flags. Scores were
+  recomputed from those stored responses (`bun run rescore`) after the answer key was corrected;
+  no model call was repeated and the corrected key is in the repository history.
 - No API key, token, environment file or local path is committed (`results/manifest.json` holds
   corpus hashes only).
 - The hono source is not redistributed; only line-anchored quotes appear in results.

@@ -41,13 +41,30 @@ cases are therefore:
 Both are mechanical: anyone can re-derive the key from the pinned commit with `grep`. Neither
 depends on our judgement of what "should" break.
 
+## 3.5 Rules that were fixed in code, and one correction
+
+- **What counts as an answer.** A `file:line` counts whether the model put it in `affected` or in
+  `citations`. Both fields are checked against ground truth and against the source; scoring only
+  `affected` would penalise a model that names a call site once as evidence. The rule is stated in
+  README §2 and in the report's limits.
+- **When a quote verifies.** The quoted text must appear from two lines before the cited line to
+  three lines after it. Statements wrap and models cite a statement's first line; the same ±2
+  tolerance applies to matching a call site.
+- **Correction.** The first version of the M1 answer key listed 8 of the 11 call sites that
+  inherit the retry default. An internal audit found the omission, the key was corrected, and every
+  score was recomputed from the stored responses with `bun run rescore` — no new model calls. The
+  incorrect key made full context look better (93.8%) and retrieval look better (25.0%) than the
+  corrected key does (95.5% and 18.2%). Both the error and the recomputation are in the repository
+  history.
+
 ## 4. What would change the conclusion
 
 - A hybrid or reranked retriever closing the M1 gap would show the failure is about retrieval
   strength, not about chunking as such.
 - A second repository would show whether the alias/registry pattern is representative.
 - Repeated runs at higher temperature would show how much of the difference is sampling noise.
-  The multi-file cases are already run twice; both repeats are in `results/results.json`.
+  The multi-file cases are already run twice; both repeats are in `results/results.json` — on M1
+  the full arm scored 11/11 and 10/11, and the retrieval arm 2/11 twice.
 
 ## 5. Publication rules followed
 

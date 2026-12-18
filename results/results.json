@@ -725,37 +725,27 @@
       "parseError": null,
       "repaired": false,
       "score": {
-        "recall": 0.25,
+        "recall": 0.18181818181818182,
         "precision": 0.4,
-        "fileRecall": 0.25,
+        "fileRecall": 0.2222222222222222,
         "evidenceComplete": 0.25,
-        "citationValidRate": 0.9,
-        "goldCount": 8,
+        "citationValidRate": 1,
+        "goldCount": 11,
         "matchedGold": 2,
         "answeredCount": 10,
         "matchedAnswered": 4,
         "citationsCount": 10,
-        "citationsValid": 9,
+        "citationsValid": 10,
         "missing": [
-          {
-            "path": "packages/plugins/src/retryPlugin.ts",
-            "line": 19,
-            "role": "plugin reads the alias"
-          },
-          {
-            "path": "packages/legacy/src/billingClient.ts",
-            "line": 16,
-            "role": "legacy client passes the alias into its transport"
-          },
-          {
-            "path": "packages/jobs/src/queueWorker.ts",
-            "line": 11,
-            "role": "worker inherits the resolved default"
-          },
           {
             "path": "packages/api/src/orders.ts",
             "line": 15,
             "role": "order service inherits the default"
+          },
+          {
+            "path": "packages/api/src/orders.ts",
+            "line": 19,
+            "role": "cancel path inherits the default"
           },
           {
             "path": "packages/api/src/payments.ts",
@@ -763,19 +753,37 @@
             "role": "payment service inherits the default"
           },
           {
+            "path": "packages/api/src/payments.ts",
+            "line": 20,
+            "role": "refund path inherits the default"
+          },
+          {
             "path": "packages/cli/src/commands/sync.ts",
             "line": 15,
             "role": "sync command inherits the default"
+          },
+          {
+            "path": "packages/core/src/http/request.ts",
+            "line": 14,
+            "role": "shared HTTP helper retries with the default"
+          },
+          {
+            "path": "packages/jobs/src/queueWorker.ts",
+            "line": 11,
+            "role": "worker inherits the resolved default"
+          },
+          {
+            "path": "packages/legacy/src/billingClient.ts",
+            "line": 16,
+            "role": "legacy client passes the alias into its transport"
+          },
+          {
+            "path": "packages/plugins/src/retryPlugin.ts",
+            "line": 19,
+            "role": "plugin reads the alias"
           }
         ],
-        "invalidCitations": [
-          {
-            "path": "docs/caching.md",
-            "line": 5,
-            "quote": "seconds and the cache keeps at most 500 entries. Cache misses are not retried;",
-            "reason": "quote does not appear at the cited line"
-          }
-        ]
+        "invalidCitations": []
       }
     },
     {
@@ -937,15 +945,15 @@
       "parseError": null,
       "repaired": false,
       "score": {
-        "recall": 0.875,
-        "precision": 0.35,
+        "recall": 0.9090909090909091,
+        "precision": 0.5,
         "fileRecall": 1,
         "evidenceComplete": 1,
         "citationValidRate": 1,
-        "goldCount": 8,
-        "matchedGold": 7,
+        "goldCount": 11,
+        "matchedGold": 10,
         "answeredCount": 20,
-        "matchedAnswered": 7,
+        "matchedAnswered": 10,
         "citationsCount": 20,
         "citationsValid": 20,
         "missing": [
@@ -3078,12 +3086,12 @@
       "parseError": null,
       "repaired": false,
       "score": {
-        "recall": 0.25,
+        "recall": 0.18181818181818182,
         "precision": 0.3333333333333333,
-        "fileRecall": 0.25,
+        "fileRecall": 0.2222222222222222,
         "evidenceComplete": 0.25,
         "citationValidRate": 1,
-        "goldCount": 8,
+        "goldCount": 11,
         "matchedGold": 2,
         "answeredCount": 9,
         "matchedAnswered": 3,
@@ -3091,24 +3099,14 @@
         "citationsValid": 9,
         "missing": [
           {
-            "path": "packages/plugins/src/retryPlugin.ts",
-            "line": 19,
-            "role": "plugin reads the alias"
-          },
-          {
-            "path": "packages/legacy/src/billingClient.ts",
-            "line": 16,
-            "role": "legacy client passes the alias into its transport"
-          },
-          {
-            "path": "packages/jobs/src/queueWorker.ts",
-            "line": 11,
-            "role": "worker inherits the resolved default"
-          },
-          {
             "path": "packages/api/src/orders.ts",
             "line": 15,
             "role": "order service inherits the default"
+          },
+          {
+            "path": "packages/api/src/orders.ts",
+            "line": 19,
+            "role": "cancel path inherits the default"
           },
           {
             "path": "packages/api/src/payments.ts",
@@ -3116,9 +3114,34 @@
             "role": "payment service inherits the default"
           },
           {
+            "path": "packages/api/src/payments.ts",
+            "line": 20,
+            "role": "refund path inherits the default"
+          },
+          {
             "path": "packages/cli/src/commands/sync.ts",
             "line": 15,
             "role": "sync command inherits the default"
+          },
+          {
+            "path": "packages/core/src/http/request.ts",
+            "line": 14,
+            "role": "shared HTTP helper retries with the default"
+          },
+          {
+            "path": "packages/jobs/src/queueWorker.ts",
+            "line": 11,
+            "role": "worker inherits the resolved default"
+          },
+          {
+            "path": "packages/legacy/src/billingClient.ts",
+            "line": 16,
+            "role": "legacy client passes the alias into its transport"
+          },
+          {
+            "path": "packages/plugins/src/retryPlugin.ts",
+            "line": 19,
+            "role": "plugin reads the alias"
           }
         ],
         "invalidCitations": []
@@ -3624,14 +3647,14 @@
       "repaired": false,
       "score": {
         "recall": 1,
-        "precision": 0.5333333333333333,
+        "precision": 0.7333333333333333,
         "fileRecall": 1,
         "evidenceComplete": 1,
         "citationValidRate": 1,
-        "goldCount": 8,
-        "matchedGold": 8,
+        "goldCount": 11,
+        "matchedGold": 11,
         "answeredCount": 15,
-        "matchedAnswered": 8,
+        "matchedAnswered": 11,
         "citationsCount": 15,
         "citationsValid": 15,
         "missing": [],
@@ -4555,12 +4578,12 @@
       "parseError": null,
       "repaired": false,
       "score": {
-        "recall": 0.5,
+        "recall": 0.36363636363636365,
         "precision": 0.5555555555555556,
-        "fileRecall": 0.5,
+        "fileRecall": 0.4444444444444444,
         "evidenceComplete": 0.5,
         "citationValidRate": 1,
-        "goldCount": 8,
+        "goldCount": 11,
         "matchedGold": 4,
         "answeredCount": 9,
         "matchedAnswered": 5,
@@ -4568,9 +4591,29 @@
         "citationsValid": 9,
         "missing": [
           {
-            "path": "packages/legacy/src/billingClient.ts",
+            "path": "packages/api/src/orders.ts",
+            "line": 15,
+            "role": "order service inherits the default"
+          },
+          {
+            "path": "packages/api/src/orders.ts",
+            "line": 19,
+            "role": "cancel path inherits the default"
+          },
+          {
+            "path": "packages/api/src/payments.ts",
             "line": 16,
-            "role": "legacy client passes the alias into its transport"
+            "role": "payment service inherits the default"
+          },
+          {
+            "path": "packages/api/src/payments.ts",
+            "line": 20,
+            "role": "refund path inherits the default"
+          },
+          {
+            "path": "packages/core/src/http/request.ts",
+            "line": 14,
+            "role": "shared HTTP helper retries with the default"
           },
           {
             "path": "packages/jobs/src/queueWorker.ts",
@@ -4578,14 +4621,9 @@
             "role": "worker inherits the resolved default"
           },
           {
-            "path": "packages/api/src/orders.ts",
-            "line": 15,
-            "role": "order service inherits the default"
-          },
-          {
-            "path": "packages/api/src/payments.ts",
+            "path": "packages/legacy/src/billingClient.ts",
             "line": 16,
-            "role": "payment service inherits the default"
+            "role": "legacy client passes the alias into its transport"
           }
         ],
         "invalidCitations": []
@@ -4736,8 +4774,8 @@
       "arm": "full",
       "topK": 0,
       "runs": 2,
-      "recall": 0.9375,
-      "precision": 0.4417,
+      "recall": 0.9545,
+      "precision": 0.6167,
       "fileRecall": 1,
       "evidenceComplete": 1,
       "citationValidRate": 1,
@@ -4753,11 +4791,11 @@
       "arm": "retrieval",
       "topK": 8,
       "runs": 2,
-      "recall": 0.25,
+      "recall": 0.1818,
       "precision": 0.3667,
-      "fileRecall": 0.25,
+      "fileRecall": 0.2222,
       "evidenceComplete": 0.25,
-      "citationValidRate": 0.95,
+      "citationValidRate": 1,
       "estContextTokens": 1599,
       "promptTokens": 2113,
       "latencyMs": 47000,
@@ -4770,9 +4808,9 @@
       "arm": "retrieval",
       "topK": 20,
       "runs": 1,
-      "recall": 0.5,
+      "recall": 0.3636,
       "precision": 0.5556,
-      "fileRecall": 0.5,
+      "fileRecall": 0.4444,
       "evidenceComplete": 0.5,
       "citationValidRate": 1,
       "estContextTokens": 3444,

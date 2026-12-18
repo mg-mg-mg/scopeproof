@@ -166,6 +166,8 @@ export interface Manifest {
   cases: CaseDef[]
   gold: Record<string, GoldResolution[]>
   plan: { caseId: string; arm: Arm; repeat: number; topK: number }[]
+  /** Set when scores were recomputed from stored responses after a key or rule fix. */
+  rescoredAt?: string
 }
 
 export interface Results {

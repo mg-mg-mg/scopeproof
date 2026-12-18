@@ -217,7 +217,7 @@ function defaultSpecs(cases: CaseDef[]): RunSpec[] {
   return [...base, ...stability, ...sensitivity]
 }
 
-function summarise(records: RunRecord[], cases: CaseDef[]): SummaryRow[] {
+export function summarise(records: RunRecord[], cases: CaseDef[]): SummaryRow[] {
   const groups = new Map<string, RunRecord[]>()
   for (const record of records) {
     const key = `${record.caseId}|${record.arm}|${record.topK}`
