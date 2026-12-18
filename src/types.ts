@@ -158,7 +158,10 @@ export interface Manifest {
     implementation: string
     chunkTokens: number
     overlapTokens: number
+    /** The primary retrieval budget. */
     topK: number
+    /** Set when some requests used a larger budget for the sensitivity check. */
+    sensitivityTopK?: number
     tokenizer: string
     bm25: { k1: number; b: number }
     chunks: number

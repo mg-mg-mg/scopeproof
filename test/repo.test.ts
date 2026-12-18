@@ -1,12 +1,14 @@
 /**
- * Offline tests for generic `--repo` mode: loading, caps, CLI parsing, and the
- * gold-free coverage measure. No network, no API key, no model call.
+ * Offline tests for generic `--repo` mode: loading, caps, CLI parsing, output
+ * isolation, and the gold-free coverage measure. No network, no API key, no model.
  */
 
 import { describe, expect, it } from 'bun:test'
-import { rmSync, writeFileSync } from 'node:fs'
-import { agreementOf, coverageOf, parseRepoArgs, readGold, spanCovers } from '../src/compare.ts'
-import { isRemote, loadRepo, repoSlug } from '../src/repo.ts'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { agreementOf, assertSafeOut, coverageOf, parseRepoArgs, readGold, spanCovers } from '../src/compare.ts'
+import { isRemote, loadRepo, redactUrl, repoSlug } from '../src/repo.ts'
 import { resolveGold } from '../src/score.ts'
 import type { Answer, GoldItem, Span } from '../src/types.ts'
 
@@ -22,7 +24,33 @@ describe('generic repository loading', () => {
     expect(loaded.info.exts).toContain('ts')
   })
 
-  it('sorts paths so a truncated read is deterministic', () => {
+  it('uses git to select files, so ignored material never enters the context', () => {
+    expect(loaded.info.selection).toBe('git')
+    const dir = mkdtempSync(join(tmpdir(), 'scopeproof-'))
+    try {
+      const run = (args: string[]): void => {
+        const proc = Bun.spawnSync(['git', '-C', dir, ...args])
+        if (proc.exitCode !== 0) throw new Error(proc.stderr.toString())
+      }
+      run(['init', '-q'])
+      run(['config', 'user.email', 'test@example.com'])
+      run(['config', 'user.name', 'test'])
+      writeFileSync(join(dir, 'kept.ts'), 'export const kept = 1\n')
+      writeFileSync(join(dir, '.gitignore'), 'secret.ts\n')
+      writeFileSync(join(dir, 'secret.ts'), 'export const secret = 1\n')
+      run(['add', '.gitignore', 'kept.ts'])
+      run(['commit', '-q', '-m', 'init'])
+      writeFileSync(join(dir, 'untracked.ts'), 'export const extra = 1\n')
+      const repo = loadRepo(dir)
+      expect(repo.sources.map((s) => s.path)).toEqual(['kept.ts', 'untracked.ts'])
+      expect(repo.info.untracked).toBe(1)
+      expect(repo.warnings.join(' ')).toContain('untracked')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('sorts paths so a capped read is deterministic', () => {
     const paths = loaded.sources.map((s) => s.path)
     expect([...paths].sort()).toEqual(paths)
   })
@@ -39,19 +67,18 @@ describe('generic repository loading', () => {
     expect(tsOnly.info.files).toBe(loaded.sources.filter((s) => s.path.endsWith('.ts')).length)
     expect(tsOnly.sources.every((s) => s.path.endsWith('.ts'))).toBe(true)
     expect(tsOnly.info.files).toBeLessThan(loaded.info.files)
-    // The controlled fixture has no .tsx files, so asking for only those must fail loudly.
     expect(() => loadRepo(CONTROLLED, { exts: ['tsx'] })).toThrow(/no matching source files/)
   })
 
-  it('cuts at --max-files and says the tree was truncated', () => {
+  it('cuts at --max-files and says the tree was cut', () => {
     const capped = loadRepo(CONTROLLED, { maxFiles: 10 })
     expect(capped.info.files).toBe(10)
     expect(capped.info.truncated).toBe(true)
     expect(capped.info.skipped.overFileCap).toBe(91)
-    expect(capped.warnings.join(' ')).toContain('size cap reached')
+    expect(capped.warnings.join(' ')).toContain('the tree was cut')
   })
 
-  it('cuts at --max-chars and says the tree was truncated', () => {
+  it('cuts at --max-chars, measured in characters rather than bytes', () => {
     const capped = loadRepo(CONTROLLED, { maxChars: 5_000 })
     expect(capped.info.chars).toBeLessThanOrEqual(5_000)
     expect(capped.info.truncated).toBe(true)
@@ -69,16 +96,25 @@ describe('generic repository loading', () => {
     expect(isRemote('/abs/path')).toBe(false)
   })
 
+  it('redacts credentials embedded in a remote URL', () => {
+    expect(redactUrl('https://user:token@github.com/a/b.git')).toBe('https://github.com/a/b.git')
+    expect(redactUrl('https://github.com/a/b.git')).toBe('https://github.com/a/b.git')
+    expect(redactUrl(null)).toBeNull()
+  })
+
   it('builds a stable artefact name from the origin and commit', () => {
     const slug = repoSlug({
       target: 'https://github.com/expressjs/express.git',
       path: '/tmp/x',
       source: 'clone',
+      cached: false,
+      selection: 'git',
       head: 'abcdef1234567890',
       dirty: false,
       origin: 'https://github.com/expressjs/express.git',
       ref: null,
       files: 1,
+      untracked: 0,
       chars: 1,
       estTokens: 1,
       exts: ['ts'],
@@ -99,6 +135,13 @@ describe('generic CLI', () => {
     expect(() => parseRepoArgs(['--repo', '.', '--question', 'q', '--case', 'M1'])).toThrow(/unknown option --case/)
   })
 
+  it('accepts the --repo=value form that the dispatcher routes here', () => {
+    const options = parseRepoArgs(['--repo=.', '--question=q', '--dry-run'])
+    expect(options.repo).toBe('.')
+    expect(options.question).toBe('q')
+    expect(options.dryRun).toBe(true)
+  })
+
   it('parses the documented invocation', () => {
     const options = parseRepoArgs(['--repo', 'https://github.com/honojs/hono.git', '--ref', 'aa9467b', '--question', 'Who reads the retry default?', '--top-k', '12', '--out', 'tmp/x'])
     expect(options.repo).toContain('hono')
@@ -116,32 +159,61 @@ describe('generic CLI', () => {
     expect(options.dryRun).toBe(false)
   })
 
+  it('rejects whole-number violations instead of truncating them', () => {
+    expect(() => parseRepoArgs(['--repo', '.', '--question', 'q', '--top-k', '3.5'])).toThrow(/whole positive integer/)
+    expect(() => parseRepoArgs(['--repo', '.', '--question', 'q', '--max-files', '5oops'])).toThrow(/whole positive integer/)
+    expect(() => parseRepoArgs(['--repo', '.', '--question', 'q', '--max-chars', '0'])).toThrow(/whole positive integer/)
+  })
+
   it('rejects flags that only mean something in the other mode', () => {
     expect(() => parseRepoArgs(['--repo', '.', '--question', 'q', '--arm', 'full', '--top-k', '8'])).toThrow(/--top-k only applies/)
     expect(() => parseRepoArgs(['--repo', '.', '--question', 'q', '--arm', 'nope'])).toThrow(/--arm must be/)
   })
 })
 
+describe('output isolation', () => {
+  const root = '/repo'
+
+  it('keeps the published evidence and source out of reach', () => {
+    for (const dir of ['results', 'report', 'fixtures', 'src', 'test', 'docs']) {
+      expect(() => assertSafeOut(`${root}/${dir}`, root)).toThrow(/may not write into/)
+      expect(() => assertSafeOut(`${root}/${dir}/nested`, root)).toThrow(/may not write into/)
+    }
+    expect(() => assertSafeOut(root, root)).toThrow(/repository root/)
+  })
+
+  it('allows the default output directory and anything else', () => {
+    expect(assertSafeOut(`${root}/out/express-abc1234`, root)).toBe(`${root}/out/express-abc1234`)
+    expect(assertSafeOut('/tmp/scopeproof-run', root)).toBe('/tmp/scopeproof-run')
+  })
+})
+
 describe('optional answer key', () => {
   it('reads anchors from a bare array or an object with requiredPaths', () => {
-    const path = `.cache/test-gold-${process.pid}.json`
+    const path = join(tmpdir(), `scopeproof-gold-${process.pid}.json`)
     writeFileSync(path, JSON.stringify({ gold: [{ path: 'packages/config/src/defaults.ts', contains: 'DEFAULT_RETRY_COUNT = 3', role: 'default' }], requiredPaths: ['packages/config/src/defaults.ts'] }))
-    const gold = readGold(path)
-    expect(gold.gold.length).toBe(1)
-    expect(gold.requiredPaths).toEqual(['packages/config/src/defaults.ts'])
-    const sources = loadRepo(CONTROLLED).sources
-    expect(resolveGold(sources, gold.gold[0] as GoldItem).line).toBeGreaterThan(0)
-    writeFileSync(path, JSON.stringify([{ path: 'a.ts', contains: 'x' }]))
-    expect(readGold(path).gold.length).toBe(1)
-    rmSync(path)
+    try {
+      const gold = readGold(path)
+      expect(gold.gold.length).toBe(1)
+      expect(gold.requiredPaths).toEqual(['packages/config/src/defaults.ts'])
+      const sources = loadRepo(CONTROLLED).sources
+      expect(resolveGold(sources, gold.gold[0] as GoldItem).line).toBeGreaterThan(0)
+      writeFileSync(path, JSON.stringify([{ path: 'a.ts', contains: 'x' }]))
+      expect(readGold(path).gold.length).toBe(1)
+    } finally {
+      rmSync(path, { force: true })
+    }
   })
 
   it('rejects a key whose anchors do not exist', () => {
-    const path = `.cache/test-gold-bad-${process.pid}.json`
+    const path = join(tmpdir(), `scopeproof-gold-bad-${process.pid}.json`)
     writeFileSync(path, JSON.stringify([{ path: 'packages/config/src/defaults.ts', contains: 'NO_SUCH_STRING' }]))
-    const sources = loadRepo(CONTROLLED).sources
-    expect(() => resolveGold(sources, readGold(path).gold[0] as GoldItem)).toThrow(/not found/)
-    rmSync(path)
+    try {
+      const sources = loadRepo(CONTROLLED).sources
+      expect(() => resolveGold(sources, readGold(path).gold[0] as GoldItem)).toThrow(/not found/)
+    } finally {
+      rmSync(path, { force: true })
+    }
   })
 })
 
@@ -170,13 +242,14 @@ describe('coverage without ground truth', () => {
     expect(coverage.unseen.map((u) => u.path)).toEqual(['packages/legacy/src/billingClient.ts'])
   })
 
-  it('treats a span as covering the same ±2 lines scoring uses', () => {
-    expect(spanCovers([{ path: 'a.ts', startLine: 10, endLine: 20 }], 'a.ts', 22)).toBe(true)
-    expect(spanCovers([{ path: 'a.ts', startLine: 10, endLine: 20 }], 'a.ts', 23)).toBe(false)
+  it('counts a location as visible only when a retrieved span contains it', () => {
+    expect(spanCovers([{ path: 'a.ts', startLine: 10, endLine: 20 }], 'a.ts', 10)).toBe(true)
+    expect(spanCovers([{ path: 'a.ts', startLine: 10, endLine: 20 }], 'a.ts', 20)).toBe(true)
+    expect(spanCovers([{ path: 'a.ts', startLine: 10, endLine: 20 }], 'a.ts', 22)).toBe(false)
     expect(spanCovers([{ path: 'a.ts', startLine: 10, endLine: 20 }], 'b.ts', 15)).toBe(false)
   })
 
-  it('reports agreement between the two answers', () => {
+  it('reports agreement one-to-one, so the counts reconcile', () => {
     const retrieval: Answer = {
       answer: 'y',
       affected: [
@@ -189,5 +262,26 @@ describe('coverage without ground truth', () => {
     expect(result.both).toBe(1)
     expect(result.retrievalOnly).toBe(0)
     expect(result.fullOnly).toBe(1)
+  })
+
+  it('does not let one full location absorb two retrieval locations', () => {
+    const goldLine = (defaults?.lines.findIndex((l) => l.includes('DEFAULT_RETRY_COUNT = 3')) ?? 0) + 1
+    const full: Answer = {
+      answer: 'f',
+      affected: [{ path: 'packages/config/src/defaults.ts', line: goldLine, quote: 'export const DEFAULT_RETRY_COUNT = 3', why: '' }],
+      citations: [],
+    }
+    const retrieval: Answer = {
+      answer: 'r',
+      affected: [
+        { path: 'packages/config/src/defaults.ts', line: goldLine - 1, quote: 'export const DEFAULT_RETRY_COUNT = 3', why: '' },
+        { path: 'packages/config/src/defaults.ts', line: goldLine + 1, quote: 'export const DEFAULT_RETRY_COUNT = 3', why: '' },
+      ],
+      citations: [],
+    }
+    const result = agreementOf(full, retrieval, sources)
+    expect(result.both).toBe(1)
+    expect(result.retrievalOnly).toBe(1)
+    expect(result.fullOnly).toBe(0)
   })
 })

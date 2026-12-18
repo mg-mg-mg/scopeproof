@@ -22,13 +22,14 @@
     "implementation": "BM25 implemented in src/retrieve.ts",
     "chunkTokens": 800,
     "overlapTokens": 100,
-    "topK": 20,
+    "topK": 8,
     "tokenizer": "lowercase, camelCase/snake_case split, stopwords removed, 1-char terms dropped",
     "bm25": {
       "k1": 1.2,
       "b": 0.75
     },
-    "chunks": 101
+    "chunks": 101,
+    "sensitivityTopK": 20
   },
   "cases": [
     {
@@ -113,6 +114,11 @@
           "role": "wrapper fallback"
         },
         {
+          "path": "packages/core/src/retry/withRetry.ts",
+          "contains": "const value = await withRetry(async () => {",
+          "role": "wrapper passes its defaulted policy into withRetry"
+        },
+        {
           "path": "packages/jobs/src/queueWorker.ts",
           "contains": "const policy = resolvePolicy()",
           "role": "worker inherits the resolved default"
@@ -138,7 +144,7 @@
         "packages/api/src/payments.ts",
         "packages/cli/src/commands/sync.ts"
       ],
-      "note": "The chain crosses five packages and one workaround: the billing client predates the resolver and reads a compatibility alias."
+      "note": "Inclusion rule: a location is in the key when the compiled default can decide the retry count that flows through it — the declaration, the resolver merge, every call site or pass-through whose policy comes from the default, the defensive fallbacks, and the legacy alias readers. The chain crosses seven packages, and the billing client predates the resolver."
     },
     {
       "id": "M2",
@@ -182,8 +188,8 @@
         },
         {
           "path": "packages/plugins/test/retryPlugin.test.ts",
-          "contains": "budget 3",
-          "role": "plugin budget assertion"
+          "contains": "expect(stage.status).toBe('ok')",
+          "role": "plugin status assertion — first assertion that fails when the budget becomes 0"
         },
         {
           "path": "packages/jobs/test/queueWorker.test.ts",
@@ -203,7 +209,7 @@
         "packages/jobs/test/queueWorker.test.ts",
         "packages/legacy/test/billingClient.test.ts"
       ],
-      "note": "Tests are spread over four packages and none of them import the default directly except the config test."
+      "note": "Each anchor is the first assertion in that test that fails when the default becomes 0. The plugin test fails on its status assertion: at zero retries the stage reports 'skipped' before the budget text is ever checked."
     },
     {
       "id": "M4",
@@ -214,7 +220,17 @@
         {
           "path": "packages/core/src/pipeline.ts",
           "contains": "const plugin = getPlugin('retry')",
-          "role": "registry lookup"
+          "role": "literal registry lookup"
+        },
+        {
+          "path": "packages/cli/src/commands/sync.ts",
+          "contains": "const stages = await runPipeline(['auth', 'retry'], {",
+          "role": "caller names the retry stage as data"
+        },
+        {
+          "path": "packages/core/src/pipeline.ts",
+          "contains": "const plugin = getPlugin(id)",
+          "role": "dynamic registry lookup used by the named stage"
         },
         {
           "path": "packages/plugins/src/registry.ts",
@@ -232,7 +248,7 @@
         "packages/plugins/src/registry.ts",
         "packages/plugins/src/retryPlugin.ts"
       ],
-      "note": "Grep for the retry symbol does not find the pipeline; the link is a string key in a registry."
+      "note": "Grep for the retry symbol does not find the pipeline; both links are string keys — a literal 'retry' lookup, and a stage name passed as data from the CLI. The key lists every link on those two paths."
     },
     {
       "id": "H1",
@@ -381,6 +397,11 @@
         "role": "wrapper fallback"
       },
       {
+        "path": "packages/core/src/retry/withRetry.ts",
+        "line": 42,
+        "role": "wrapper passes its defaulted policy into withRetry"
+      },
+      {
         "path": "packages/jobs/src/queueWorker.ts",
         "line": 11,
         "role": "worker inherits the resolved default"
@@ -421,8 +442,8 @@
       },
       {
         "path": "packages/plugins/test/retryPlugin.test.ts",
-        "line": 7,
-        "role": "plugin budget assertion"
+        "line": 6,
+        "role": "plugin status assertion — first assertion that fails when the budget becomes 0"
       },
       {
         "path": "packages/jobs/test/queueWorker.test.ts",
@@ -439,7 +460,17 @@
       {
         "path": "packages/core/src/pipeline.ts",
         "line": 13,
-        "role": "registry lookup"
+        "role": "literal registry lookup"
+      },
+      {
+        "path": "packages/cli/src/commands/sync.ts",
+        "line": 16,
+        "role": "caller names the retry stage as data"
+      },
+      {
+        "path": "packages/core/src/pipeline.ts",
+        "line": 21,
+        "role": "dynamic registry lookup used by the named stage"
       },
       {
         "path": "packages/plugins/src/registry.ts",
@@ -687,5 +718,5 @@
       "topK": 8
     }
   ],
-  "rescoredAt": "2026-12-18T02:20:21.069Z"
+  "rescoredAt": "2026-12-18T02:59:21.923Z"
 }

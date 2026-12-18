@@ -19,7 +19,7 @@
  */
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve, sep } from 'node:path'
 import { estTokens, serialize, corpusStats } from './corpus.ts'
 import { DEFAULT_TOP_K, buildIndex, retrieveFromIndex, retrievedTokens } from './retrieve.ts'
 import { checkCitation, resolveGold, score } from './score.ts'
@@ -112,9 +112,9 @@ export interface RepoComparison {
   warnings: string[]
 }
 
-/** Does a retrieved span contain this line, within the same ±2 tolerance scoring uses? */
-export function spanCovers(spans: Span[], path: string, line: number, tolerance = 2): boolean {
-  return spans.some((span) => span.path === path && line >= span.startLine - tolerance && line <= span.endLine + tolerance)
+/** Does a retrieved span contain this line? Exact containment: the span is what the model saw. */
+export function spanCovers(spans: Span[], path: string, line: number): boolean {
+  return spans.some((span) => span.path === path && line >= span.startLine && line <= span.endLine)
 }
 
 function dedupeItems(items: { path: string; line: number; quote: string; why: string }[]): { path: string; line: number; quote: string; why: string }[] {
@@ -146,20 +146,32 @@ export function coverageOf(fullAnswer: Answer | null, spans: Span[], sources: Pa
   return { total: items.length, covered, ratio: items.length === 0 ? 0 : round4(covered / items.length), unseen }
 }
 
+/**
+ * One-to-one agreement: each retrieval location can match at most one full-context
+ * location within ±2 lines, so `both + retrievalOnly` is the retrieval count and
+ * `both + fullOnly` is the full count.
+ */
 export function agreementOf(fullAnswer: Answer | null, retrievalAnswer: Answer | null, sources: Parameters<typeof checkCitation>[0]): { both: number; retrievalOnly: number; fullOnly: number } {
   const full = verifiedItems(sources, fullAnswer)
   const retrieval = verifiedItems(sources, retrievalAnswer)
-  const key = (p: string, l: number): string => `${p}:${l}`
-  const fullKeys = new Set(full.map((i) => key(i.path, i.line)))
-  const retrievalKeys = new Set(retrieval.map((i) => key(i.path, i.line)))
-  const near = (set: Set<string>, path: string, line: number): boolean => {
-    for (let d = -2; d <= 2; d++) if (set.has(key(path, line + d))) return true
-    return false
+  const used = new Set<number>()
+  let both = 0
+  for (const item of retrieval) {
+    let match = -1
+    for (let i = 0; i < full.length; i++) {
+      if (used.has(i)) continue
+      const candidate = full[i] as { path: string; line: number }
+      if (candidate.path === item.path && Math.abs(candidate.line - item.line) <= 2) {
+        match = i
+        break
+      }
+    }
+    if (match >= 0) {
+      used.add(match)
+      both++
+    }
   }
-  const both = retrieval.filter((i) => near(fullKeys, i.path, i.line)).length
-  const retrievalOnly = retrieval.length - both
-  const fullOnly = full.filter((i) => !near(retrievalKeys, i.path, i.line)).length
-  return { both, retrievalOnly, fullOnly }
+  return { both, retrievalOnly: retrieval.length - both, fullOnly: full.length - both }
 }
 
 export interface RepoOptions {
@@ -175,6 +187,8 @@ export interface RepoOptions {
   maxFiles: number
   maxChars: number
   refresh: boolean
+  /** The arguments as given, so a dry run can echo the exact real command. */
+  argv: string[]
 }
 
 const USAGE = `Usage:
@@ -203,12 +217,21 @@ export function parseRepoArgs(argv: string[]): RepoOptions {
   for (let i = 0; i < argv.length; i++) {
     const token = argv[i] as string
     if (!token.startsWith('--')) throw new Error(`unexpected argument: ${token}\n\n${USAGE}`)
-    const key = token.slice(2)
+    const body = token.slice(2)
+    const eq = body.indexOf('=')
+    const key = eq >= 0 ? body.slice(0, eq) : body
+    const inline = eq >= 0 ? body.slice(eq + 1) : null
     if (booleanFlags.has(key)) {
+      if (inline !== null) throw new Error(`--${key} takes no value\n\n${USAGE}`)
       flags.add(key)
       continue
     }
     if (!allowed.has(key)) throw new Error(`unknown option --${key}\n\n${USAGE}`)
+    if (inline !== null) {
+      if (inline === '') throw new Error(`--${key} needs a value\n\n${USAGE}`)
+      values.set(key, inline)
+      continue
+    }
     const next = argv[i + 1]
     if (next === undefined || next.startsWith('--')) throw new Error(`--${key} needs a value\n\n${USAGE}`)
     values.set(key, next)
@@ -220,13 +243,10 @@ export function parseRepoArgs(argv: string[]): RepoOptions {
   if (!question) throw new Error(`--question is required (one question about this tree)\n\n${USAGE}`)
   const armValue = values.get('arm') ?? 'both'
   if (!['both', 'full', 'retrieval'].includes(armValue)) throw new Error('--arm must be both, full or retrieval')
-  const topK = Number.parseInt(values.get('top-k') ?? String(DEFAULT_TOP_K), 10)
-  if (!Number.isInteger(topK) || topK < 1) throw new Error('--top-k must be a positive integer')
+  const topK = positiveInt('top-k', values.get('top-k'), DEFAULT_TOP_K)
   if (armValue === 'full' && values.has('top-k')) throw new Error('--top-k only applies to --arm retrieval')
-  const maxFiles = Number.parseInt(values.get('max-files') ?? String(DEFAULT_MAX_FILES), 10)
-  if (!Number.isInteger(maxFiles) || maxFiles < 1) throw new Error('--max-files must be a positive integer')
-  const maxChars = Number.parseInt(values.get('max-chars') ?? String(DEFAULT_MAX_CHARS), 10)
-  if (!Number.isInteger(maxChars) || maxChars < 1) throw new Error('--max-chars must be a positive integer')
+  const maxFiles = positiveInt('max-files', values.get('max-files'), DEFAULT_MAX_FILES)
+  const maxChars = positiveInt('max-chars', values.get('max-chars'), DEFAULT_MAX_CHARS)
   const exts = (values.get('ext') ?? DEFAULT_EXTS.join(',')).split(',').map((e) => e.trim()).filter((e) => e !== '')
   if (exts.length === 0) throw new Error('--ext needs at least one extension')
   return {
@@ -242,7 +262,44 @@ export function parseRepoArgs(argv: string[]): RepoOptions {
     maxFiles,
     maxChars,
     refresh: flags.has('refresh'),
+    argv: [...argv],
   }
+}
+
+/** Whole, positive integers only: `3.5` and `5oops` are rejected, not truncated to 3 and 5. */
+function positiveInt(flag: string, raw: string | undefined, fallback: number): number {
+  if (raw === undefined) return fallback
+  if (!/^\d+$/.test(raw)) throw new Error(`--${flag} must be a whole positive integer, got ${JSON.stringify(raw)}`)
+  const value = Number.parseInt(raw, 10)
+  if (!Number.isSafeInteger(value) || value < 1) throw new Error(`--${flag} must be a whole positive integer, got ${JSON.stringify(raw)}`)
+  return value
+}
+
+/** Directories that hold the published evidence or the source; generic mode may never write there. */
+const PROTECTED_DIRS = ['results', 'report', 'fixtures', 'src', 'test', 'docs', 'node_modules', '.git']
+
+/**
+ * Generic mode writes its own artefacts. It must not be able to overwrite the
+ * published benchmark, the answer key, the report or the source, including through
+ * a symlinked ancestor, so the destination is resolved and checked before any call.
+ */
+export function assertSafeOut(out: string, repoRoot: string): string {
+  const abs = resolve(out)
+  const root = resolve(repoRoot)
+  if (abs === root) throw new Error(`--out must not be the repository root; use ${join('out', '<name>')}`)
+  for (const dir of PROTECTED_DIRS) {
+    const protectedPath = join(root, dir)
+    if (abs === protectedPath || abs.startsWith(`${protectedPath}${sep}`)) {
+      throw new Error(`--out may not write into ${dir}/ (published evidence and source are read-only for generic mode)`)
+    }
+  }
+  return abs
+}
+
+/** Re-quote the original arguments for the "run it for real" hint, minus --dry-run. */
+function realCommand(argv: string[]): string {
+  const kept = argv.filter((arg) => arg !== '--dry-run')
+  return `bun run bench ${kept.map((arg) => (/^[\w@%+=:,./<>-]+$/.test(arg) ? arg : JSON.stringify(arg))).join(' ')}`
 }
 
 interface GoldFile {
@@ -285,7 +342,7 @@ export function renderSummary(comparison: RepoComparison): string {
   const lines: string[] = [
     `# ScopeProof — ${repo.origin ?? repo.path}`,
     '',
-    `- tree: ${repo.files} files · ${repo.chars.toLocaleString('en-US')} chars · read from ${repo.source === 'clone' ? 'a fresh clone' : 'a local tree'}`,
+    `- tree: ${repo.files} files · ${repo.chars.toLocaleString('en-US')} chars · read from ${repo.source === 'clone' ? (repo.cached ? 'a cached clone (not re-fetched)' : 'a fresh clone') : 'a local tree'}`,
     `- commit: ${head}${repo.dirty ? ' (dirty tree)' : ''}`,
     `- question: ${comparison.question}`,
     `- retrieval: BM25, ${comparison.settings.chunkTokens}-token chunks, top-${comparison.settings.topK} — ${comparison.retrieval.spans.length} span(s), ${comparison.retrieval.contextTokens.toLocaleString('en-US')} estimated context tokens`,
@@ -301,13 +358,25 @@ export function renderSummary(comparison: RepoComparison): string {
     '',
   ]
   if (coverage) {
-    lines.push(
-      '## What the retrieval arm never saw',
-      '',
-      `Reference: the ${coverage.total} locations the full-context answer cited **and whose quotes verify in the source**.`,
-      `The retrieval context contained ${coverage.covered} of them (${pct(coverage.ratio)}).`,
-      '',
-    )
+    if (coverage.total === 0) {
+      lines.push(
+        '## What the retrieval arm never saw',
+        '',
+        'Coverage is not available: the full-context answer named no location whose quote verifies in the source,',
+        'so there is no reference set to compare the retrieval context against.',
+        '',
+      )
+    } else {
+      lines.push(
+        '## What the retrieval arm never saw',
+        '',
+        `Reference: the ${coverage.total} locations the full-context answer cited **and whose quotes verify in the source**.`,
+        `The retrieval context contained ${coverage.covered} of them (${pct(coverage.ratio)}); a location counts as present only if it falls inside a retrieved span.`,
+        '',
+      )
+    }
+  }
+  if (coverage && coverage.total > 0) {
     if (coverage.unseen.length > 0) {
       lines.push('| location | why it matters |', '|---|---|')
       for (const item of coverage.unseen.slice(0, 40)) {
@@ -403,6 +472,10 @@ export async function compareRepo(options: RepoOptions): Promise<RepoComparison>
   })
   const { sources, info, warnings } = loaded
   const allWarnings = [...warnings]
+  allWarnings.push('the selected files are sent to SubQ as the model context; run with --dry-run to see the selection first')
+
+  // Validate the destination before anything can be spent or written.
+  const outDir = assertSafeOut(options.out ?? join('out', repoSlug(info)), info.path)
 
   const index = buildIndex(sources)
   const hits = retrieveFromIndex(index, options.question, options.topK)
@@ -423,10 +496,9 @@ export async function compareRepo(options: RepoOptions): Promise<RepoComparison>
   }
 
   if (options.dryRun) {
-    const outDir = options.out ?? join('out', repoSlug(info))
     const fullEst = estTokens(serialize(sources))
     if (fullEst > 800_000) {
-      allWarnings.push(`the full-context arm would send about ${fullEst.toLocaleString("en-US")} estimated prompt tokens; that may exceed the model's context window — lower it with --max-chars`)
+      allWarnings.push(`the full-context arm would send about ${fullEst.toLocaleString('en-US')} estimated prompt tokens; that may exceed the model's context window — lower it with --max-chars`)
     }
     const comparison: RepoComparison = {
       generatedAt: new Date().toISOString(),
@@ -451,9 +523,9 @@ export async function compareRepo(options: RepoOptions): Promise<RepoComparison>
       gold: null,
       warnings: allWarnings,
     }
-    console.log(`dry run — no model call, nothing written (${outDir} would hold the artefacts)`)
+    console.log(`dry run — no model call, no result files (would write ${outDir}/results.json and summary.md); a remote --repo may still be cloned into .cache/repos`,)
     console.log(renderSummary(comparison))
-    console.log(`\nRun it for real:\n  bun run bench --repo ${JSON.stringify(options.repo)} --question ${JSON.stringify(options.question)}${options.ref ? ` --ref ${options.ref}` : ''}`)
+    console.log(`\nRun it for real:\n  ${realCommand(options.argv)}`)
     return comparison
   }
 
@@ -496,7 +568,6 @@ export async function compareRepo(options: RepoOptions): Promise<RepoComparison>
     warnings: allWarnings,
   }
 
-  const outDir = options.out ?? join('out', repoSlug(info))
   mkdirSync(outDir, { recursive: true })
   writeFileSync(join(outDir, 'results.json'), `${JSON.stringify(comparison, null, 2)}\n`)
   writeFileSync(join(outDir, 'summary.md'), `${renderSummary(comparison)}\n`)

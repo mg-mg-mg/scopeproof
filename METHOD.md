@@ -16,7 +16,7 @@ measured request, so a reader can check them against the results.
 | System prompt, question, JSON schema | byte-identical across arms | the context is the only variable |
 | Retrieval | BM25, 800-token chunks, 100-token overlap, top-8 | ordinary defaults; not tuned against these questions |
 | Retrieval sensitivity | top-20 re-run on every multi-file case | if the gap closes with budget, say so |
-| Answer key | written before results, stored as "the line that contains this exact string" | cannot be edited to fit an answer |
+| Answer key | written before the first request and corrected twice after measurement, each correction disclosed with its effect | cannot be edited to fit an answer without saying so |
 | Direct-lookup controls | 2 of 8 questions | if retrieval could not win *any* question, the comparison would be suspect |
 | Both arms' failures | published | a case where full context loses is reported like any other |
 
@@ -51,12 +51,23 @@ depends on our judgement of what "should" break.
   three lines after it, or when the quote itself contains the cited line. Statements wrap and
   models cite a statement's first line; matching a call site uses the same ±2 tolerance on its
   line number.
-- **Correction.** The first version of the M1 answer key listed 8 of the 11 call sites that
-  inherit the retry default. An internal audit found the omission, the key was corrected, and every
-  score was recomputed from the stored responses with `bun run rescore` — no new model calls. The
-  incomplete key flattered retrieval (25.0% against the corrected 18.2%) and understated full
-  context (93.8% against 95.5%), because a smaller answer set is easier to hit. Both the error and the recomputation are in the repository
-  history.
+- **Correction (two rounds).** The first version of the M1 answer key listed 8 of the places the
+  retry default reaches; an internal audit raised it to 11 (retrieval 25.0% against the corrected
+  18.2%; full context 93.8% against 95.5%). A second, independent audit found the wrapper's
+  pass-through call (`withRetry.ts:42`), raising the key to 12: retrieval 25.0%, full context 87.5%.
+  The same audit showed the M4 key listed the literal registry lookup but not the caller that names
+  the retry stage as data or the dynamic lookup that serves it; the key went from 3 to 5 locations
+  (retrieval 50.0%, full context 80.0%). The M3 plugin anchor was moved to the assertion that fails
+  first when the budget is 0; recall did not change because both lines fall inside the ±2 tolerance.
+  Every score was recomputed from the stored responses with `bun run rescore`; no model call was
+  repeated. Both rounds are in the repository history and on the report page.
+- **Inclusion rule for a key.** A location is in the key when changing the compiled default can
+  change the retry count that flows through it: the declaration, the resolver merge, every call
+  site or pass-through whose policy comes from the default, the defensive fallbacks, and the legacy
+  alias readers. Two entries (the plugin's alias fallback and the wrapper's `?? DEFAULT_RETRY_COUNT`)
+  are static references that the current resolver makes unreachable at runtime; they are kept
+  because the question is what a change reaches, not what executes today, and this is stated in the
+  report.
 
 ## 4. What would change the conclusion
 

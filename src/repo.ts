@@ -9,7 +9,7 @@
  */
 
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
 import { estTokens, normaliseText, sha256, splitLines } from './corpus.ts'
 import type { Source } from './types.ts'
@@ -30,21 +30,28 @@ export interface RepoInfo {
   target: string
   /** Absolute path that was read. */
   path: string
-  /** `local` for a path on disk, `clone` for a URL fetched by this run. */
+  /** `local` for a path on disk, `clone` for a URL fetched by this run or a cached clone. */
   source: 'local' | 'clone'
+  /** For a URL: true when an existing cached clone was reused instead of fetching again. */
+  cached: boolean
+  /** `git` when the file list came from git, `walk` otherwise. */
+  selection: 'git' | 'walk'
   /** HEAD commit when the tree is a git checkout, else null. */
   head: string | null
   /** Uncommitted changes to the files that were read. A dirty tree is not reproducible. */
   dirty: boolean
+  /** Remote URL with any embedded credentials removed. */
   origin: string | null
   ref: string | null
   files: number
+  /** Untracked but not ignored files that were included (git selection only). */
+  untracked: number
   chars: number
   estTokens: number
   exts: string[]
   /** Files that look like source but were dropped, with the reason. */
   skipped: { tooLarge: number; overFileCap: number; overCharCap: number }
-  /** Set when a cap dropped files: the comparison then covers a prefix, not the tree. */
+  /** Set when any file was dropped: the comparison then covers a subset of the tree. */
   truncated: boolean
 }
 
@@ -56,6 +63,12 @@ export interface LoadedRepo {
 
 export function isRemote(target: string): boolean {
   return /^(https?:\/\/|git@|ssh:\/\/|git:\/\/)/.test(target) || target.endsWith('.git')
+}
+
+/** Strip credentials embedded in a remote URL before it is printed or stored. */
+export function redactUrl(url: string | null): string | null {
+  if (url === null) return null
+  return url.replace(/\/\/[^/@]+@/, '//')
 }
 
 function git(dir: string, args: string[]): { ok: boolean; out: string; err: string } {
@@ -74,10 +87,19 @@ function git(dir: string, args: string[]): { ok: boolean; out: string; err: stri
 export function cloneRepo(url: string, ref: string | null, refresh: boolean): { dir: string; cached: boolean } {
   const key = createHash('sha256').update(`${url}\0${ref ?? ''}`).digest('hex').slice(0, 16)
   const dir = join('.cache', 'repos', key)
-  if (existsSync(join(dir, '.git')) && !refresh) return { dir, cached: true }
+  const marker = join(dir, '.scopeproof-clone.json')
+  const expected = JSON.stringify({ url: redactUrl(url), ref })
+  if (existsSync(join(dir, '.git')) && existsSync(marker) && !refresh) {
+    try {
+      const seen = JSON.parse(readFileSync(marker, 'utf8')) as { url?: string; ref?: string | null }
+      if (JSON.stringify({ url: seen.url ?? null, ref: seen.ref ?? null }) === expected) return { dir, cached: true }
+    } catch {
+      // A damaged marker means the cache cannot be trusted; fall through and re-clone.
+    }
+  }
   mkdirSync(join('.cache', 'repos'), { recursive: true })
   const fresh = `${dir}.tmp-${process.pid}`
-  Bun.spawnSync(['rm', '-rf', fresh])
+  rmSync(fresh, { recursive: true, force: true })
   let proc
   if (ref === null) {
     proc = Bun.spawnSync(['git', 'clone', '--depth', '1', '--single-branch', url, fresh])
@@ -92,11 +114,13 @@ export function cloneRepo(url: string, ref: string | null, refresh: boolean): { 
     proc = Bun.spawnSync(['git', '-C', fresh, 'checkout', '-q', '--detach', 'FETCH_HEAD'])
   }
   if (proc.exitCode !== 0) {
-    Bun.spawnSync(['rm', '-rf', fresh])
+    rmSync(fresh, { recursive: true, force: true })
     throw new Error(`git clone ${url} failed: ${proc.stderr.toString().trim().slice(0, 400)}`)
   }
-  Bun.spawnSync(['rm', '-rf', dir])
-  Bun.spawnSync(['mv', fresh, dir])
+  writeFileSync(join(fresh, '.scopeproof-clone.json'), `${expected}\n`)
+  rmSync(dir, { recursive: true, force: true })
+  const moved = Bun.spawnSync(['mv', fresh, dir])
+  if (moved.exitCode !== 0) throw new Error(`could not activate the clone: ${moved.stderr.toString().trim()}`)
   return { dir, cached: false }
 }
 
@@ -153,11 +177,13 @@ export function loadRepo(target: string, options: LoadOptions = {}): LoadedRepo 
 
   let root: string
   let source: RepoInfo['source']
+  let cached = false
   if (isRemote(target)) {
     if (options.noClone) throw new Error(`--repo ${target} is remote and cloning is disabled for this call`)
     const cloned = cloneRepo(target, ref, options.refresh ?? false)
     root = resolve(cloned.dir)
     source = 'clone'
+    cached = cloned.cached
   } else {
     root = resolve(target)
     source = 'local'
@@ -166,46 +192,75 @@ export function loadRepo(target: string, options: LoadOptions = {}): LoadedRepo 
     if (ref !== null) throw new Error('--ref only applies to a remote --repo URL')
   }
 
-  const isGit = existsSync(join(root, '.git'))
+  const isGit = existsSync(join(root, '.git')) || git(root, ['rev-parse', '--is-inside-work-tree']).ok
   let head: string | null = null
   let origin: string | null = null
   let dirty = false
+  let selection: RepoInfo['selection'] = 'walk'
+  const candidates: Candidate[] = []
+  let untracked = 0
   if (isGit) {
     const rev = git(root, ['rev-parse', 'HEAD'])
     head = rev.ok ? rev.out : null
     const remote = git(root, ['remote', 'get-url', 'origin'])
-    origin = remote.ok ? remote.out : null
+    origin = remote.ok ? redactUrl(remote.out) : null
     const status = git(root, ['status', '--porcelain', '--', ...exts.map((e) => `*.${e}`)])
     dirty = status.ok && status.out !== ''
     if (dirty) warnings.push('the tree has uncommitted changes to the files being read; line numbers may not match any commit')
+
+    // git's own view: tracked files plus untracked files that are not ignored. This is
+    // also what keeps .gitignore'd material (notes, local audit files) out of the
+    // context that leaves the machine. If git cannot answer, fall back to walking.
+    const tracked = git(root, ['ls-files', '-z', '--cached'])
+    const others = git(root, ['ls-files', '-z', '--others', '--exclude-standard'])
+    if (tracked.ok) {
+      selection = 'git'
+      const untrackedSet = new Set(others.ok ? others.out.split('\0').filter((p) => p !== '') : [])
+      untracked = untrackedSet.size
+      const paths = [...new Set([...tracked.out.split('\0'), ...untrackedSet])].filter((p) => p !== '')
+      const extSet = new Set(exts)
+      for (const rel of paths.sort()) {
+        const ext = rel.includes('.') ? (rel.split('.').pop() ?? '').toLowerCase() : ''
+        if (!extSet.has(ext)) continue
+        const abs = join(root, rel)
+        let size = 0
+        try {
+          if (!statSync(abs).isFile()) continue
+          size = statSync(abs).size
+        } catch {
+          continue
+        }
+        candidates.push({ abs, rel, bytes: size })
+      }
+    }
   } else if (source === 'local') {
     warnings.push('not a git checkout: the measured tree has no commit id, so the run cannot be reproduced from a pinned ref')
   }
-
-  const candidates: Candidate[] = []
-  walk(root, root, new Set(exts), candidates)
-  candidates.sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0))
+  if (selection === 'walk') {
+    walk(root, root, new Set(exts), candidates)
+    candidates.sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0))
+  }
 
   const skipped = { tooLarge: 0, overFileCap: 0, overCharCap: 0 }
   const sources: Source[] = []
   let chars = 0
-  let seenSourceFiles = 0
   for (const candidate of candidates) {
     if (candidate.bytes >= MAX_FILE_BYTES) {
       skipped.tooLarge++
       continue
     }
-    seenSourceFiles++
     if (sources.length >= maxFiles) {
       skipped.overFileCap++
       continue
     }
-    if (chars + candidate.bytes > maxChars) {
+    const raw = readFileSync(candidate.abs)
+    const text = normaliseText(raw.toString('utf8'))
+    // Measure the string that would be sent, not the byte count that arrived:
+    // UTF-8 bytes and UTF-16 characters are not the same budget.
+    if (chars + text.length > maxChars) {
       skipped.overCharCap++
       continue
     }
-    const raw = readFileSync(candidate.abs)
-    const text = normaliseText(raw.toString('utf8'))
     chars += text.length
     sources.push({ path: candidate.rel, bytes: raw.byteLength, sha256: sha256(text), text, lines: splitLines(text) })
   }
@@ -213,14 +268,17 @@ export function loadRepo(target: string, options: LoadOptions = {}): LoadedRepo 
   if (sources.length === 0) {
     throw new Error(`no matching source files under ${root} (looked for: ${exts.map((e) => `*.${e}`).join(', ')})`)
   }
-  const truncated = skipped.overFileCap + skipped.overCharCap > 0
+  const truncated = skipped.tooLarge + skipped.overFileCap + skipped.overCharCap > 0
   if (truncated) {
     warnings.push(
-      `size cap reached: ${sources.length} files read, ${skipped.overFileCap} dropped by --max-files=${maxFiles}, ` +
-        `${skipped.overCharCap} dropped by --max-chars=${maxChars}. Files are kept in path order, so this covers a prefix of the tree, not all of it.`,
+      `the tree was cut: ${sources.length} files read; dropped ${skipped.overFileCap} by --max-files=${maxFiles}, ` +
+        `${skipped.overCharCap} that did not fit --max-chars=${maxChars}, ${skipped.tooLarge} larger than ${MAX_FILE_BYTES} bytes. ` +
+        'Files are visited in path order and the ones that fit are kept, so the measured set is a subset of the tree, not a prefix.',
     )
   }
-  if (skipped.tooLarge > 0) warnings.push(`${skipped.tooLarge} file(s) skipped as larger than ${MAX_FILE_BYTES} bytes`)
+  if (untracked > 0) {
+    warnings.push(`${untracked} untracked file(s) that git does not ignore were included; their contents are sent to the model`)
+  }
 
   return {
     sources,
@@ -229,11 +287,14 @@ export function loadRepo(target: string, options: LoadOptions = {}): LoadedRepo 
       target,
       path: root,
       source,
+      cached,
+      selection,
       head: head !== null && head !== '' ? head : null,
       dirty,
       origin,
       ref,
       files: sources.length,
+      untracked,
       chars,
       estTokens: estTokens(sources.map((s) => s.text).join('')),
       exts,

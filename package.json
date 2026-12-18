@@ -9,6 +9,7 @@
     "bench": "bun run src/run.ts",
     "report": "bun run src/report.ts",
     "verify": "bun run src/verify.ts",
+    "rescore": "bun run src/rescore.ts",
     "fixtures": "bun run fixtures/generate-controlled.ts",
     "test": "bun test test",
     "typecheck": "tsc --noEmit"

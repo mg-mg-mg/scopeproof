@@ -23,24 +23,25 @@ difference between the two runs is the context: top-8 BM25 chunks, or every file
 |---|---|---:|---:|---:|
 | D1 — where is the compiled retry default declared | direct | **100%** | **100%** | — |
 | D2 — what the policy doc states | direct | **100%** | **100%** | — |
-| M1 — which call sites stop retrying if the default becomes 0 | multi-file | **95.5%** | 18.2% | 36.4% |
+| M1 — which call sites stop retrying if the default becomes 0 | multi-file | **87.5%** | 25.0% | 33.3% |
 | M2 — which modules read the value through a compatibility alias | multi-file | **100%** | **100%** | **100%** |
 | M3 — which tests fail and on which assertion | multi-file | **100%** | 90.0% | **100%** |
-| M4 — which paths reach the plugin through a registry | multi-file | 66.7% | 66.7% | **100%** |
+| M4 — which paths reach the plugin through a registry | multi-file | **80.0%** | 60.0% | **80.0%** |
 | H1 — trace `serveStatic` from request path to file (hono) | real repo | **100%** | 62.5% | — |
 | H2 — impact set of `COMPRESSIBLE_CONTENT_TYPE_REGEX` (hono) | real repo | **100%** | **100%** | — |
 
 What the numbers say, including the parts that do not flatter the headline:
 
 - **Cross-package inheritance is where retrieval breaks.** In M1 the retry default reaches
-  eleven call sites across six packages, two of them through a compatibility alias and one
-  through a plugin registry. Retrieval never saw 9 of the 11 ground-truth call sites at top-8,
-  and still missed 7 of 11 at top-20 with 2.1× the context. Full context found 10.5 of 11 on
-  average (one run 11/11, one 10/11).
+  twelve ground-truth locations across seven packages, two of them through a compatibility
+  alias and one through a plugin registry. At top-8 the retriever saw 3 of the 12 and never
+  saw 9; at top-20, with 2.1× the context, it still missed 8. Full context found 10.5 of 12 on
+  average (one run 11/12, one 10/12).
 - **Retrieval is not a straw man.** It matched full context on both direct lookups, on the
-  alias question, on the real-repository symbol question, and it *beat* full context at
-  top-20 on M4. It needs **17× less input** on the controlled corpus (2.1k vs 33.6k prompt
-  tokens per question) and **165× less** on the real repository (5.2k vs 863k).
+  alias question and on the real-repository symbol question, and it ties full context at
+  top-20 on M4. It needs **17× less input** on the controlled corpus (2.0k vs 33.6k prompt
+  tokens per question) and **146× less** on the real repository (5.9k vs 863k per question;
+  H1 alone is 166×).
 - **Precision is modest for both arms** (15–83%). Both models over-cite, and the arm that sees
   more code names more locations. That is reported rather than hidden: see the precision column
   in the [report](report/index.html).
@@ -131,19 +132,25 @@ line number can be checked mechanically.
 
 ```sh
 bun install
-bun run verify                     # resolves all gold anchors against both corpora
+git clone https://github.com/honojs/hono.git .cache/hono
+git -C .cache/hono fetch --depth 1 origin aa9467bcdbb4fc82e2b94c12d6d7cf2692c432d6
+git -C .cache/hono checkout --detach FETCH_HEAD
+bun run verify                     # resolves all 38 gold anchors against both corpora
 bun test                           # offline: answer key, citation check, parser, BM25, generic mode
-HONO_DIR=/path/to/hono bun run bench --default-plan   # 28 requests
+bun run bench --default-plan       # 28 requests (HONO_DIR defaults to .cache/hono)
 bun run report                     # writes report/index.html
 bun run bench --repo <path-or-url> --question "…"       # any tree, no answer key needed
 ```
 
-- `HONO_DIR` must be a clone of `honojs/hono` at `aa9467bcdbb4fc82e2b94c12d6d7cf2692c432d6`
-  (`git clone https://github.com/honojs/hono.git && git checkout aa9467b`).
+- `HONO_DIR` defaults to `.cache/hono`; set it to any checkout of `honojs/hono` at
+  `aa9467bcdbb4fc82e2b94c12d6d7cf2692c432d6`. The clone is shallow and detached, so the run is
+  pinned to that commit.
 - `SUBQ_API_KEY` must be in the environment. No key is stored in this repository, and
   `results/` contains no credentials.
 - Individual runs: `bun run bench --arm full --case M1 --repeat 3 --out scratch-full/`,
   `bun run bench --arm retrieval --case M1 --top-k 20 --out scratch-k20/`.
+- `bun run rescore` recomputes every score from the stored responses after an answer-key or rule
+  change; it never calls the model.
 - The controlled corpus needs no network and no key for `verify`/`test`; only a bench call
   reaches the API.
 
@@ -169,12 +176,19 @@ bun run bench --repo <path-or-url> --question "<your question>" --gold my-key.js
 - `--repo` takes a local checkout or a git URL (`https://`, `ssh`, `git@`); a URL is shallow-cloned
   once into `.cache/repos/` and pinned by the commit it resolved to. `--ref` fetches a specific
   commit or branch, `--refresh` re-clones.
-- Files are read by extension (default `ts,tsx,js,jsx,mjs,cjs,md`), skipping `.git`,
-  `node_modules`, build output and vendored trees. `--max-files` (1200) and `--max-chars`
-  (2,400,000) cap the read; the character cap matches the largest request measured here
-  (hono, 385 files, 863,188 prompt tokens), so the default cannot ask for more context than the
-  benchmark already proved the model accepts. When a cap drops files the artefact and the console
-  output say so, because a truncated tree is a prefix, not the repository.
+- In a git checkout the file list comes from `git ls-files` (tracked plus untracked, minus
+  ignored), so `.gitignore` material stays out of the context that leaves the machine; a tree that
+  is not a git checkout is walked, skipping `.git`, `node_modules`, build output and vendored
+  directories.
+- Files are read by extension (default `ts,tsx,js,jsx,mjs,cjs,md`). `--max-files` (1200) and
+  `--max-chars` (2,400,000, counted in characters after normalising line endings) bound the read.
+  Files are visited in path order and the ones that fit are kept, so when anything is dropped the
+  measured set is a subset of the tree, and the artefact records `truncated` plus how many files
+  each cap dropped. It is a size bound, not a token guarantee — token density varies, which is why
+  `--dry-run` prints an estimate and warns above 800k tokens.
+- `--out` defaults to `out/<repo>-<commit>/` and may not point at `results/`, `report/`,
+  `fixtures/`, `src/`, `test/`, `docs/` or the repository root: generic mode cannot overwrite the
+  published evidence. The destination is validated before any model call.
 - With no answer key, three things are still checked mechanically: every quote is looked up at
   the cited line in the actual file; the separately verified `file:line` locations of the
   full-context answer are compared against the retrieval context, so locations the retriever
@@ -200,7 +214,9 @@ context never contained the line that sets the default (`lib/application.js:99`)
 inheritance marker (`lib/application.js:111`), or `req.protocol`'s read of the compiled trust
 function (`lib/request.js:301`). This is **not recall against ground truth**: there is none for
 an arbitrary tree, so the full-context arm's own verified answer is the reference set, and a
-location that arm missed is invisible. That limitation is printed with every generic run.
+location that arm missed is invisible. That limitation is printed with every generic run. The demo
+keeps both raw answers and the retrieved spans in `docs/repo-demo.json`, so the 63.6% can be
+recomputed without a model call.
 
 **The published benchmark is untouched by this mode.** It reads its own tree, writes to its own
 directory, never edits `fixtures/cases.json`, `results/` or `report/`, and `test/benchmark.test.ts`
@@ -233,7 +249,7 @@ asserts the 28-request plan, the 11-entry M1 answer key and all 28 stored record
 2. Retrieval misses are *silent*: answers stay fluent, citations stay valid for the lines they
    cite, and the omitted call sites simply never appear. Recall against ground truth is the
    only thing that surfaces them — which is why the tool exists.
-3. Full context is not free: 16–165× the input tokens, and 60–130 s per question on this
+3. Full context is not free: 17–166× the input tokens, and 3.6–131 s per question on this
    machine.
 
 **Limitations**
@@ -247,12 +263,23 @@ asserts the 28-request plan, the 11-entry M1 answer key and all 28 stored record
 - Answers whose JSON is cut off are closed at the last complete item and flagged in
   `results.json`; truncation is reported, never hidden.
 - Latency and token counts are from one Linux container, not a benchmark of Savant's service.
-- **Correction, published rather than folded in:** the first pass of the answer key for M1 listed
-  8 of the 11 call sites that inherit the default. An internal audit caught it; the key was
-  corrected and every score was recomputed from the stored responses with `bun run rescore`
-  (no new model calls). The incomplete first key flattered retrieval (25.0% vs the corrected
-  18.2%) and understated full context (93.8% vs 95.5%), because both arms were scored against a
-  smaller, easier-to-hit answer set.
+- **Corrections, published rather than folded in.** Two independent audits changed the answer
+  key, and one changed a scoring rule. Every score was recomputed from the stored responses with
+  `bun run rescore`; no model call was repeated.
+  - M1: the first key listed 8 of the places the default reaches, an internal audit raised it to
+    11 (retrieval 25.0% → 18.2%, full context 93.8% → 95.5%), and a second audit found the
+    wrapper's pass-through call, raising it to 12 (retrieval 25.0%, full context 87.5%).
+  - M4: the second audit found two links the key had skipped — the caller that names the retry
+    stage as data and the dynamic lookup that serves it — so the key went from 3 to 5 locations
+    (retrieval 50.0%, full context 80.0%).
+  - M3: the plugin-test anchor now points at the assertion that fails first when the budget is 0;
+    recall is unchanged because both lines fall inside the ±2 tolerance.
+  - The citation window was widened from ±1 to −2/+3 lines after the first pass. Re-checking the
+    stored responses with the earlier rule leaves 337 of 339 quotes valid instead of 338.
+
+  The larger keys are harder for both arms, and the M1 correction flatters retrieval relative to
+  full context. Both audits, their findings and these numbers are in the repository history and
+  on the report page.
 
 ---
 
@@ -263,3 +290,6 @@ asserts the 28-request plan, the 11-entry M1 answer key and all 28 stored record
   appear in `results/` and `report/`, with attribution.
 - The controlled corpus is original code written for this benchmark.
 - Everything here is MIT licensed (see [LICENSE](LICENSE)).
+- History: early audit notes were committed and later removed from the tree; they remain reachable
+  in the git history, where they contain a few absolute workspace paths. No credential, API key or
+  personal identifier was ever committed, and commit metadata carries the author's public address.

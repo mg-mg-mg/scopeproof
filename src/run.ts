@@ -173,18 +173,29 @@ function plan(cases: CaseDef[], arms: ArmChoice, caseIds: string, repeat: number
   return out
 }
 
-function parseArgs(argv: string[]): { arms: ArmChoice; caseIds: string; repeat: number; out: string; topK: number; append: boolean; defaultPlan: boolean; repeatIndex: number; concurrency: number } {
+const VALUE_FLAGS = new Set(['arm', 'case', 'repeat', 'out', 'top-k', 'concurrency', 'repeat-index'])
+const BOOLEAN_FLAGS = new Set(['append', 'default-plan'])
+
+export function isRepoMode(argv: string[]): boolean {
+  return argv.some((arg) => arg === '--repo' || arg.startsWith('--repo='))
+}
+
+export function parseArgs(argv: string[]): { arms: ArmChoice; caseIds: string; repeat: number; out: string; topK: number; append: boolean; defaultPlan: boolean; repeatIndex: number; concurrency: number } {
   const args = new Map<string, string>()
   const flags = new Set<string>()
   for (let i = 0; i < argv.length; i++) {
     const token = argv[i] as string
     if (!token.startsWith('--')) throw new Error(`unexpected argument: ${token}`)
     const key = token.slice(2)
-    const next = argv[i + 1]
-    if (next === undefined || next.startsWith('--')) {
+    if (BOOLEAN_FLAGS.has(key)) {
       flags.add(key)
       continue
     }
+    // An unknown flag is an error, never silently ignored: `--repo=.` once slipped
+    // through this parser and would have run the paid benchmark instead.
+    if (!VALUE_FLAGS.has(key)) throw new Error(`unknown option --${key} (bench options: ${[...VALUE_FLAGS, ...BOOLEAN_FLAGS].join(', ')})`)
+    const next = argv[i + 1]
+    if (next === undefined || next.startsWith('--')) throw new Error(`--${key} needs a value`)
     args.set(key, next)
     i++
   }
@@ -265,7 +276,9 @@ async function main(): Promise<void> {
   const argv = process.argv.slice(2)
   // Generic mode is a separate entry: it reads an arbitrary tree, writes its own
   // artefacts and never touches the frozen corpora, the answer key or results/.
-  if (argv.includes('--repo')) {
+  // `--repo=…` must dispatch here too; the benchmark parser rejects it, and it must
+  // not be able to fall through to 28 paid requests.
+  if (isRepoMode(argv)) {
     const { runRepoCli } = await import('./compare.ts')
     await runRepoCli(argv)
     return

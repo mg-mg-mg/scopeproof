@@ -8,6 +8,7 @@
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { spanCovers } from './compare.ts'
 import type { CaseDef, CaseScore, GoldResolution, Manifest, Results, RunRecord, SummaryRow } from './types.ts'
 
 const pct = (value: number): string => `${(value * 100).toFixed(1)}%`
@@ -111,16 +112,20 @@ function aggregate(views: CaseView[]): { fullMulti: number; retMulti: number; fu
 function missingPanel(views: CaseView[]): string {
   const target = views.find((v) => v.def.id === 'M1')
   if (!target) return ''
-  const runs = target.retrievalRuns.filter((r) => r.score)
+  const runs = target.retrievalRuns.filter((r) => r.score && r.attempt.retrieved)
   if (runs.length === 0) return ''
   const worst = runs.reduce((a, b) => ((a.score?.recall ?? 1) <= (b.score?.recall ?? 1) ? a : b))
   const score = worst.score as CaseScore
-  const missed = score.missing
+  // Derived from the spans the retrieval arm actually received, not from its missing
+  // answers: a location can be unmatched in the answer and still have been visible.
+  const spans = worst.attempt.retrieved ?? []
+  const missed = target.gold
+    .filter((item) => !spanCovers(spans, item.path, item.line))
     .map((item) => `<li><code>${esc(item.path)}:${item.line}</code><span class="role">${esc(item.role)}</span></li>`)
     .join('')
   return `<section class="missing">
     <h2>Missing evidence — what retrieval never saw</h2>
-    <p class="lead">Case <span class="cid">M1</span>, retrieval arm top-8, repeat ${worst.repeat}. The model was asked which call sites stop retrying when the default changes from 3 to 0. It answered, and ${score.citationsValid} of its ${score.citationsCount} quotes verified against the cited lines, but these ground-truth call sites never appeared in the context it was given.</p>
+    <p class="lead">Case <span class="cid">M1</span>, retrieval arm top-8, repeat ${worst.repeat}. The model was asked which call sites stop retrying when the default changes from 3 to 0. It answered, and ${score.citationsValid} of its ${score.citationsCount} quotes verified against the cited lines, but these ground-truth locations never appeared in the ${spans.length} chunks it was given.</p>
     <ul class="misslist">${missed}</ul>
     <p class="caption">Full-context arm on the same question: ${pct(target.full?.recall ?? 0)} recall over ${target.full?.runs ?? 0} run(s); retrieval ${pct(score.recall)} over the same question at top-8, ${pct(target.k20?.recall ?? 0)} at top-20.</p>
   </section>`
@@ -352,6 +357,14 @@ export function render(manifest: Manifest, results: Results, demo: RepoDemo | nu
   ${repoPanel(demo)}
 
   <section class="limits">
+    <h2>Corrections published after measurement</h2>
+    <p class="lead">The answer key and one scoring rule were corrected after responses were recorded. Nothing below was hidden by re-running the model: every score was recomputed from the stored responses with <code>bun run rescore</code>.</p>
+    <ul>
+      <li><b>M1 answer key, 8 → 11 → 12 locations.</b> The first key listed 8 of the places the default reaches. An internal audit found three more and it became 11 (full context 93.8% → 95.5%, retrieval top-8 25.0% → 18.2%). A second independent audit found the wrapper's pass-through call (<code>withRetry.ts:42</code>), which then became 12 (full context 87.5%, retrieval top-8 25.0%, top-20 33.3%). The larger key is harder for both arms, and it flatters retrieval relative to full context.</li>
+      <li><b>M4 answer key, 3 → 5 locations.</b> The same audit showed the key listed the literal registry lookup but not the caller that names the retry stage as data or the dynamic lookup that serves it. Both are now anchored (full context 75.0%, retrieval top-8 50.0%, top-20 80.0%).</li>
+      <li><b>M3 anchor.</b> The plugin test anchor now points at the assertion that fails first when the budget is 0 (the stage reports <code>skipped</code>), not at the budget text checked afterwards. Recall is unchanged because both lines fall within the ±2 tolerance.</li>
+      <li><b>Citation window, ±1 → −2/+3 lines.</b> The window was widened after the first pass. Re-checking the stored responses with the earlier rule leaves 337 of 339 quotes valid; the current rule leaves 338 of 339. One published citation depends on the change.</li>
+    </ul>
     <h2>Limits of this measurement</h2>
     <ul>
       <li>Eight questions, one model, one temperature, one retrieval configuration. This is a demonstration of a method, not a survey of RAG.</li>

@@ -9,9 +9,9 @@ github.com/mg-mg-mg/scopeproof
 
 --- reply (post as a reply to the main post) ---
 
-Behind it: a 101-file monorepo where one default reaches 11 call sites across 6 packages.
+Behind it: a 101-file monorepo where one default reaches 12 locations across 7 packages.
 
-Retrieval 18% recall, full context 95%. Where retrieval wins, that is published too.
+Retrieval 25% recall, full context 88%. Where retrieval wins, that is published too.
 
 Run it on your own repo:
 bun run bench --repo <path> --question "..."

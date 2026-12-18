@@ -48,11 +48,25 @@ function main(): void {
     .map((r) => ({ caseId: r.caseId, arm: r.arm, repeat: r.repeat, topK: r.topK }))
     .sort((a, b) => (a.caseId < b.caseId ? -1 : a.caseId > b.caseId ? 1 : a.repeat - b.repeat || (a.arm < b.arm ? -1 : 1)))
 
+  // The manifest records one scalar top-k per run invocation; a plan can hold both a
+  // primary and a sensitivity budget, so record both rather than whichever invocation
+  // happened to run last.
+  const retrievalKs = plan.filter((p) => p.topK > 0).map((p) => p.topK)
+  const counts = new Map<number, number>()
+  for (const k of retrievalKs) counts.set(k, (counts.get(k) ?? 0) + 1)
+  const primaryK = [...counts].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]?.[0] ?? manifest.retrieval.topK
+  const sensitivityK = retrievalKs.length > 0 ? Math.max(...retrievalKs) : undefined
+
   const nextManifest: Manifest = {
     ...manifest,
     cases,
     gold,
     plan,
+    retrieval: {
+      ...manifest.retrieval,
+      topK: primaryK,
+      ...(sensitivityK !== undefined && sensitivityK !== primaryK ? { sensitivityTopK: sensitivityK } : {}),
+    },
     rescoredAt: new Date().toISOString(),
   }
 

@@ -12,7 +12,7 @@ Everything below is ready to paste. Only the personal fields and the posting its
 | Entry form | https://subq.ai/contextmax#entry-form |
 | Rules | https://subq.ai/contextmax/rules |
 
-## 2. X post (275 weighted characters — fits)
+## 2. X post (273 weighted characters — fits)
 
 ```
 Same model. Same question. Different context.
@@ -32,14 +32,14 @@ Attach 2–4 images from `docs/screenshots/` (the contest accepts screenshots in
 1. `01-recall-table.png` — the headline comparison table
 2. `03-ground-truth-per-arm.png` — ground truth with ✔/✘ per arm
 3. `04-two-answers.png` — the two answers side by side (the retrieval answer admits the call sites' paths are not in its context)
-4. `02-missing-evidence.png` — the nine call sites retrieval never saw
+4. `02-missing-evidence.png` — the ground-truth locations retrieval never saw
 
 Recommended: post the main post, then reply with the live report:
 
 ```
-Behind it: a 101-file monorepo where one default reaches 11 call sites across 6 packages.
+Behind it: a 101-file monorepo where one default reaches 12 locations across 7 packages.
 
-Retrieval 18% recall, full context 95%. Where retrieval wins, that is published too.
+Retrieval 25% recall, full context 88%. Where retrieval wins, that is published too.
 
 Run it on your own repo:
 bun run bench --repo <path> --question "..."
@@ -47,8 +47,8 @@ bun run bench --repo <path> --question "..."
 mg-mg-mg.github.io/scopeproof
 ```
 
-(Reply is 277 weighted characters — fits. The `--repo` line is the judge-facing part: the same CLI
-runs the comparison on any repository, no answer key needed.)
+(The reply fits 280 characters — the bare report URL weighs as 23. The `--repo` line is the
+judge-facing part: the same CLI runs the comparison on any repository, no answer key needed.)
 
 ## 3. Entry form — field by field
 
@@ -58,7 +58,7 @@ runs the comparison on any repository, no answer key needed.)
 | Email | **MG fills** — use the address that should receive winner mail |
 | Country of residence | **MG selects** (Republic of Korea) |
 | Project name | `ScopeProof` |
-| Short description (≤500 chars) | `ScopeProof asks whether retrieval or full-repository context really answers change-impact questions. It runs the same model, question and budget twice — BM25 top-8 chunks vs one 863,188-token request over 385 files — then scores both against ground truth re-resolved from the frozen commit, checking every quote at its cited line. On a 101-file monorepo, retrieval found 18% of the call sites one default breaks; full context found 95%. The same CLI runs on any repository you point it at.` (489 chars) |
+| Short description (≤500 chars) | `ScopeProof asks whether retrieval or full-repository context really answers change-impact questions. It runs the same model, question and budget twice — BM25 top-8 chunks vs one 863,188-token request over 385 files — then scores both against ground truth re-resolved from the frozen commit, checking every quote at its cited line. On a 101-file monorepo, retrieval found 25% of the locations one default reaches; full context found 88%. The same CLI runs on any repository you point it at.` (489 chars) |
 | Public repo link | `https://github.com/mg-mg-mg/scopeproof` |
 | Link to your X post | paste the URL of the post after publishing |
 | 18+ / eligibility / rules checkbox | **MG checks** |
@@ -79,12 +79,13 @@ runs the comparison on any repository, no answer key needed.)
   at `43fca52` (146 files): 11 verified full-context locations, 7 of them present in the retrieval
   context (63.6%), full arm 26.5× the retrieval arm's input tokens. Evidence: `docs/repo-demo.json`,
   section "Run it on your own repository" on the report page.
-- `bun run verify` — all 35 ground-truth anchors resolve against both frozen corpora (M1 carries 11 of them).
-- `bun test` — 62 tests pass, including the integrity guard for the published benchmark
-  (28-request plan, 11-entry M1 key, all 28 stored records) and generic `--repo` loading.
+- `bun run verify` — all 38 ground-truth anchors resolve against both frozen corpora (M1 carries 12 of them).
+- `bun test` — 72 tests pass, including the integrity guard for the published benchmark
+  (28-request plan, 12-entry M1 key, all 28 stored records re-scored from their raw responses)
+  and generic `--repo` loading, output isolation and CLI hardening.
 - 28 measured requests stored with raw responses, `usage`, latency and truncation flags. Scores were
-  recomputed from those stored responses (`bun run rescore`) after the answer key was corrected;
-  no model call was repeated and the corrected key is in the repository history.
+  recomputed from those stored responses (`bun run rescore`) after two answer-key corrections;
+  no model call was repeated and both corrections are disclosed in README §6 and on the report page.
 - No API key, token, environment file or local path is committed (`results/manifest.json` holds
   corpus hashes only).
 - The hono source is not redistributed; only line-anchored quotes appear in results.
