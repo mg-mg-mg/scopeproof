@@ -47,8 +47,15 @@ What the numbers say, including the parts that do not flatter the headline:
 - **Where the methods tie, cost decides.** For single-file lookups, retrieval is the right tool
   and ScopeProof says so.
 
+![Recall against ground truth](docs/screenshots/01-recall-table.png)
+
+![Missing evidence — what retrieval never saw](docs/screenshots/02-missing-evidence.png)
+
+![Ground truth checked per arm](docs/screenshots/03-ground-truth-per-arm.png)
+
 Full per-request records: [`results/results.json`](results/results.json). Report:
-[`report/index.html`](report/index.html) (static, open it in a browser; no server needed).
+[`report/index.html`](report/index.html) — static, no server needed
+([live copy](https://mg-mg-mg.github.io/scopeproof/)).
 
 ---
 
