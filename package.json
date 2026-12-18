@@ -1,0 +1,20 @@
+{
+  "name": "scopeproof",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Same model, same question, different context: measure what chunk retrieval misses against full-repo context on SubQ Savant.",
+  "license": "MIT",
+  "scripts": {
+    "bench": "bun run src/run.ts",
+    "report": "bun run src/report.ts",
+    "verify": "bun run src/verify.ts",
+    "fixtures": "bun run fixtures/generate-controlled.ts",
+    "test": "bun test test",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.2.0",
+    "typescript": "^5.7.0"
+  }
+}

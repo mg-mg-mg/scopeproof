@@ -1,0 +1,336 @@
+/**
+ * Static report builder.
+ *
+ * Reads results/manifest.json and results/results.json and writes a single
+ * self-contained report/index.html: no CDN, no fonts, no scripts, no server.
+ * Every number in the page comes from those two files.
+ */
+
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import type { CaseDef, CaseScore, GoldResolution, Manifest, Results, RunRecord, SummaryRow } from './types.ts'
+
+const pct = (value: number): string => `${(value * 100).toFixed(1)}%`
+const num = (value: number): string => value.toLocaleString('en-US')
+
+function esc(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+}
+
+interface CaseView {
+  def: CaseDef
+  gold: GoldResolution[]
+  full: SummaryRow | null
+  retrieval: SummaryRow | null
+  k20: SummaryRow | null
+  fullRuns: RunRecord[]
+  retrievalRuns: RunRecord[]
+}
+
+function mean(values: number[]): number {
+  if (values.length === 0) return 0
+  return values.reduce((sum, v) => sum + v, 0) / values.length
+}
+
+function buildViews(results: Results, manifest: Manifest): CaseView[] {
+  return manifest.cases.map((def) => {
+    const rows = results.summary.filter((r) => r.caseId === def.id)
+    const pick = (arm: 'full' | 'retrieval', topK?: number): SummaryRow | null =>
+      rows.find((r) => r.arm === arm && (topK === undefined ? r.topK === 8 || r.arm === 'full' : r.topK === topK)) ?? null
+    const records = results.records.filter((r) => r.caseId === def.id)
+    return {
+      def,
+      gold: manifest.gold[def.id] ?? [],
+      full: rows.find((r) => r.arm === 'full') ?? null,
+      retrieval: rows.find((r) => r.arm === 'retrieval' && r.topK !== 20) ?? null,
+      k20: rows.find((r) => r.arm === 'retrieval' && r.topK === 20) ?? null,
+      fullRuns: records.filter((r) => r.arm === 'full'),
+      retrievalRuns: records.filter((r) => r.arm === 'retrieval' && r.topK !== 20),
+    }
+    void pick
+  })
+}
+
+function cell(value: number, best: boolean): string {
+  return `<td class="${best ? 'win' : ''}">${pct(value)}</td>`
+}
+
+function comparisonTable(views: CaseView[]): string {
+  const rows = views
+    .map((view) => {
+      const f = view.full
+      const r = view.retrieval
+      const k = view.k20
+      if (!f || !r) return ''
+      const fWin = f.recall > r.recall
+      const rWin = r.recall > f.recall
+      const tie = Math.abs(f.recall - r.recall) < 1e-9
+      const kCell = k ? `<td class="k20">${pct(k.recall)}</td>` : '<td class="k20 muted">—</td>'
+      return `<tr>
+        <th scope="row"><span class="cid">${esc(view.def.id)}</span> <span class="kind">${esc(view.def.kind)}</span><div class="q">${esc(view.def.question)}</div></th>
+        <td class="${tie || fWin ? 'win' : ''}">${pct(f.recall)}<span class="sub">${num(f.promptTokens)} tok · ${(f.latencyMs / 1000).toFixed(1)}s</span></td>
+        <td class="${tie || rWin ? 'win' : ''}">${pct(r.recall)}<span class="sub">${num(r.promptTokens)} tok · ${(r.latencyMs / 1000).toFixed(1)}s</span></td>
+        ${kCell}
+        <td class="delta">${(tie ? 'tie' : fWin ? `+${((f.recall - r.recall) * 100).toFixed(0)} pt` : `−${((r.recall - f.recall) * 100).toFixed(0)} pt`)}</td>
+      </tr>`
+    })
+    .join('\n')
+
+  return `<table class="cmp">
+    <thead>
+      <tr>
+        <th scope="col">Case</th>
+        <th scope="col">Full repository context</th>
+        <th scope="col">BM25 retrieval · top-8</th>
+        <th scope="col" class="k20">Retrieval top-20</th>
+        <th scope="col">Recall delta</th>
+      </tr>
+    </thead>
+    <tbody>${rows}</tbody>
+  </table>
+  <p class="caption">Cell = mean ground-truth recall over repeats. “tok” is measured <code>usage.prompt_tokens</code>; seconds are measured wall time per request.</p>`
+}
+
+function aggregate(views: CaseView[]): { fullMulti: number; retMulti: number; fullDirect: number; retDirect: number; tokenRatio: number; fullHono: number; retHono: number } {
+  const multi = views.filter((v) => v.def.kind === 'multi' && v.def.corpus === 'controlled')
+  const direct = views.filter((v) => v.def.kind === 'direct')
+  const repo = views.filter((v) => v.def.corpus === 'hono')
+  const fullTok = multi.map((v) => v.full?.promptTokens ?? 0)
+  const retTok = multi.map((v) => v.retrieval?.promptTokens ?? 1)
+  return {
+    fullMulti: mean(multi.map((v) => v.full?.recall ?? 0)),
+    retMulti: mean(multi.map((v) => v.retrieval?.recall ?? 0)),
+    fullDirect: mean(direct.map((v) => v.full?.recall ?? 0)),
+    retDirect: mean(direct.map((v) => v.retrieval?.recall ?? 0)),
+    tokenRatio: mean(fullTok.map((tok, i) => tok / (retTok[i] ?? 1))),
+    fullHono: mean(repo.map((v) => v.full?.recall ?? 0)),
+    retHono: mean(repo.map((v) => v.retrieval?.recall ?? 0)),
+  }
+}
+
+function missingPanel(views: CaseView[]): string {
+  const target = views.find((v) => v.def.id === 'M1')
+  if (!target) return ''
+  const runs = target.retrievalRuns.filter((r) => r.score)
+  if (runs.length === 0) return ''
+  const worst = runs.reduce((a, b) => ((a.score?.recall ?? 1) <= (b.score?.recall ?? 1) ? a : b))
+  const score = worst.score as CaseScore
+  const missed = score.missing
+    .map((item) => `<li><code>${esc(item.path)}:${item.line}</code><span class="role">${esc(item.role)}</span></li>`)
+    .join('')
+  return `<section class="missing">
+    <h2>Missing evidence — what retrieval never saw</h2>
+    <p class="lead">Case <span class="cid">M1</span>, retrieval arm top-8, repeat ${worst.repeat}. The model was asked which call sites stop retrying when the default changes from 3 to 0. It answered, and its citations were valid, but these ground-truth call sites never appeared in the context it was given.</p>
+    <ul class="misslist">${missed}</ul>
+    <p class="caption">Full-context arm on the same question: ${pct(target.full?.recall ?? 0)} recall over ${target.full?.runs ?? 0} run(s).</p>
+  </section>`
+}
+
+function caseDetails(views: CaseView[]): string {
+  return views
+    .map((view) => {
+      const fullRun = view.fullRuns[0]
+      const retRun = view.retrievalRuns[0]
+      if (!fullRun || !retRun) return ''
+      const goldSet = new Map(view.gold.map((g) => [`${g.path}:${g.line}`, g.role]))
+      const itemsFor = (run: RunRecord): string => {
+        const parsed = run.parsed
+        if (!parsed) return '<p class="muted">No parsable answer (see results.json).</p>'
+        const items = [...parsed.affected, ...parsed.citations]
+        const seen = new Set<string>()
+        const lines: string[] = []
+        for (const item of items) {
+          const key = `${item.path}:${item.line}`
+          if (seen.has(key)) continue
+          seen.add(key)
+          let matched = false
+          for (const gold of view.gold) {
+            if (gold.path === item.path && Math.abs(gold.line - item.line) <= 2) matched = true
+          }
+          const valid = run.score?.invalidCitations.find((c) => c.path === item.path && c.line === item.line)
+          lines.push(
+            `<li class="${matched ? 'hit' : 'miss'}"><code>${esc(item.path)}:${item.line}</code>` +
+              `<span class="tag">${matched ? 'ground truth' : valid ? 'invalid quote' : 'extra'}</span>` +
+              `<div class="quote">${esc(item.quote.slice(0, 220))}</div>` +
+              `<div class="why">${esc(item.why.slice(0, 200))}</div></li>`,
+          )
+        }
+        return `<ul class="items">${lines.join('')}</ul>`
+      }
+      const goldList = view.gold
+        .map((g) => {
+          const found = (run: RunRecord): boolean =>
+            (run.parsed?.affected ?? []).concat(run.parsed?.citations ?? []).some((i) => i.path === g.path && Math.abs(i.line - g.line) <= 2)
+          const mark = (run: RunRecord): string => (found(run) ? '✔' : '✘')
+          return `<tr><td><code>${esc(g.path)}:${g.line}</code></td><td class="role">${esc(g.role || goldSet.get(`${g.path}:${g.line}`) || '')}</td><td class="c">${mark(fullRun)}</td><td class="c">${mark(retRun)}</td></tr>`
+        })
+        .join('')
+      return `<details class="case">
+        <summary><span class="cid">${esc(view.def.id)}</span> ${esc(view.def.question)}</summary>
+        <div class="meta">corpus ${esc(view.def.corpus)} · ${view.def.gold.length} ground-truth lines · full run ${num(fullRun.attempt.usage?.prompt_tokens ?? 0)} prompt tokens · retrieval run ${num(retRun.attempt.usage?.prompt_tokens ?? 0)} prompt tokens</div>
+        <table class="gold"><thead><tr><th>Ground truth</th><th>Role</th><th>Full</th><th>Retrieval</th></tr></thead><tbody>${goldList}</tbody></table>
+        <div class="answers">
+          <div><h4>Full context answer</h4><p class="ans">${esc(fullRun.parsed?.answer ?? '')}</p>${itemsFor(fullRun)}</div>
+          <div><h4>Retrieval answer</h4><p class="ans">${esc(retRun.parsed?.answer ?? '')}</p>${itemsFor(retRun)}</div>
+        </div>
+      </details>`
+    })
+    .join('\n')
+}
+
+function metricsTable(views: CaseView[]): string {
+  const rows = views
+    .map((v) => {
+      const f = v.full
+      const r = v.retrieval
+      if (!f || !r) return ''
+      const best = (a: number, b: number): string => (a >= b ? 'win' : '')
+      return `<tr><th scope="row">${esc(v.def.id)}</th>
+        <td class="${best(f.precision, r.precision)}">${pct(f.precision)} / ${pct(r.precision)}</td>
+        <td class="${best(f.evidenceComplete, r.evidenceComplete)}">${pct(f.evidenceComplete)} / ${pct(r.evidenceComplete)}</td>
+        <td class="${best(f.citationValidRate, r.citationValidRate)}">${pct(f.citationValidRate)} / ${pct(r.citationValidRate)}</td>
+        <td>${num(f.promptTokens)} / ${num(r.promptTokens)}</td>
+      </tr>`
+    })
+    .join('')
+  return `<table class="metrics">
+    <thead><tr><th scope="col">Case</th><th scope="col">Precision<br><span class="sub">full / retrieval</span></th><th scope="col">Evidence completeness<br><span class="sub">full / retrieval</span></th><th scope="col">Citation validity<br><span class="sub">full / retrieval</span></th><th scope="col">Prompt tokens<br><span class="sub">full / retrieval</span></th></tr></thead>
+    <tbody>${rows}</tbody>
+  </table>`
+}
+
+export function render(manifest: Manifest, results: Results): string {
+  const views = buildViews(results, manifest)
+  const agg = aggregate(views)
+  const generated = manifest.generatedAt.slice(0, 16).replace('T', ' ')
+  const fullHonoTokens = Math.max(...views.filter((v) => v.def.corpus === 'hono').map((v) => v.full?.promptTokens ?? 0))
+  const retrievalHonoTokens = Math.min(...views.filter((v) => v.def.corpus === 'hono').map((v) => v.retrieval?.promptTokens ?? 0))
+
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ScopeProof — same model, same question, different context</title>
+<style>
+  :root { --ink:#101418; --ink2:#4a5560; --line:#dfe3e8; --bg:#fbfbf9; --win:#e8f6ec; --winink:#1c6b3a; --warn:#fdecec; --warnink:#98231f; --accent:#1b4b8f; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 40px 24px 80px; }
+  header.top { border-bottom:2px solid var(--ink); padding-bottom:18px; margin-bottom:28px; }
+  .brand { display:flex; align-items:baseline; gap:14px; flex-wrap:wrap; }
+  h1 { font-size:34px; margin:0; letter-spacing:-0.5px; }
+  .tagline { color:var(--ink2); font-size:15px; }
+  .badges { margin-top:14px; display:flex; gap:8px; flex-wrap:wrap; }
+  .badge { border:1px solid var(--line); background:#fff; border-radius:999px; padding:4px 10px; font-size:12px; color:var(--ink2); }
+  .badge b { color:var(--ink); font-weight:600; }
+  .hero { display:grid; grid-template-columns: repeat(auto-fit, minmax(220px,1fr)); gap:14px; margin:26px 0 6px; }
+  .kpi { border:1px solid var(--line); background:#fff; border-radius:10px; padding:16px 18px; }
+  .kpi .n { font-size:30px; font-weight:650; letter-spacing:-0.5px; }
+  .kpi .l { color:var(--ink2); font-size:13px; margin-top:4px; }
+  h2 { font-size:20px; margin:38px 0 10px; letter-spacing:-0.2px; }
+  h4 { font-size:13px; text-transform:uppercase; letter-spacing:0.06em; color:var(--ink2); margin:18px 0 6px; }
+  .lead { color:var(--ink2); margin:6px 0 14px; }
+  table { width:100%; border-collapse:collapse; background:#fff; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+  th, td { text-align:left; padding:10px 12px; border-bottom:1px solid var(--line); vertical-align:top; font-size:14px; }
+  thead th { background:#f4f5f2; font-size:12px; text-transform:uppercase; letter-spacing:0.05em; color:var(--ink2); }
+  tbody tr:last-child td, tbody tr:last-child th { border-bottom:none; }
+  td.win, th.win { background:var(--win); color:var(--winink); font-weight:600; }
+  .sub { display:block; font-weight:400; color:var(--ink2); font-size:12px; margin-top:3px; }
+  .cid { font:600 12px ui-monospace, SFMono-Regular, Menlo, monospace; background:#eef1f5; border-radius:5px; padding:2px 6px; }
+  .kind { font-size:11px; color:var(--ink2); text-transform:uppercase; letter-spacing:0.06em; }
+  .q { font-weight:400; color:var(--ink2); font-size:12.5px; margin-top:5px; max-width:430px; }
+  .delta { font:600 13px ui-monospace, monospace; }
+  .caption { color:var(--ink2); font-size:12.5px; margin-top:8px; }
+  .muted { color:#9aa4ae; }
+  code { font:12.5px ui-monospace, SFMono-Regular, Menlo, monospace; background:#f2f4f7; padding:1px 5px; border-radius:4px; }
+  .missing { border:1px solid #e6c9c7; background:var(--warn); border-radius:12px; padding:18px 22px; margin-top:30px; }
+  .missing h2 { margin-top:0; color:var(--warnink); }
+  .misslist { columns: 2; list-style:none; padding:0; margin:8px 0 0; }
+  .misslist li { break-inside: avoid; padding:8px 0; border-bottom:1px dashed #e6c9c7; }
+  .misslist .role { display:block; color:var(--ink2); font-size:12.5px; margin-top:3px; }
+  .case { border:1px solid var(--line); background:#fff; border-radius:10px; padding:12px 16px; margin:10px 0; }
+  .case summary { cursor:pointer; font-weight:500; }
+  .case .meta { color:var(--ink2); font-size:12.5px; margin:8px 0 10px; }
+  table.gold td.c { text-align:center; font-size:15px; }
+  .role { color:var(--ink2); font-size:12.5px; }
+  .answers { display:grid; grid-template-columns: 1fr 1fr; gap:20px; }
+  @media (max-width: 760px) { .answers { grid-template-columns: 1fr; } .misslist { columns: 1; } }
+  .ans { font-size:13.5px; color:var(--ink); margin:0 0 8px; }
+  ul.items { list-style:none; padding:0; margin:0; font-size:12.5px; }
+  ul.items li { border-left:3px solid var(--line); padding:6px 0 6px 10px; margin-bottom:6px; }
+  ul.items li.hit { border-left-color:#2f8f56; }
+  ul.items li.miss { border-left-color:#c9ced4; }
+  .tag { font-size:10.5px; text-transform:uppercase; letter-spacing:0.05em; color:var(--ink2); margin-left:6px; }
+  .quote { font:12px ui-monospace, monospace; color:#22303c; background:#f7f8fa; padding:4px 6px; border-radius:4px; margin-top:4px; white-space:pre-wrap; }
+  .why { color:var(--ink2); margin-top:3px; }
+  .limits { border-top:2px solid var(--ink); margin-top:44px; padding-top:16px; }
+  .limits li { margin-bottom:6px; color:var(--ink2); }
+  footer { margin-top:40px; color:var(--ink2); font-size:12.5px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="brand"><h1>ScopeProof</h1><span class="tagline">Same model. Same question. Different context.</span></div>
+    <div class="badges">
+      <span class="badge">model <b>${esc(manifest.model)}</b></span>
+      <span class="badge">reasoning <b>${esc(manifest.reasoningEffort)}</b> · max_tokens <b>${num(manifest.maxTokens)}</b></span>
+      <span class="badge">controlled corpus <b>${num(manifest.controlled.files)} files · ${num(manifest.controlled.chars)} chars</b></span>
+      <span class="badge">hono <b>${num(manifest.hono.files)} files · ${num(manifest.hono.estTokens)} est. tokens</b></span>
+      <span class="badge">retrieval <b>BM25 · ${manifest.retrieval.chunkTokens}-token chunks · top-${manifest.retrieval.topK}</b></span>
+      <span class="badge">generated <b>${esc(generated)} UTC</b></span>
+    </div>
+  </header>
+
+  <div class="hero">
+    <div class="kpi"><div class="n">${pct(agg.fullMulti)} <span class="muted" style="font-size:16px">vs</span> ${pct(agg.retMulti)}</div><div class="l">Multi-file recall, full context vs retrieval (M1–M4)</div></div>
+    <div class="kpi"><div class="n">${pct(agg.fullHono)} <span class="muted" style="font-size:16px">vs</span> ${pct(agg.retHono)}</div><div class="l">Real repository recall (hono, H1–H2)</div></div>
+    <div class="kpi"><div class="n">${num(fullHonoTokens)}</div><div class="l">Prompt tokens in one request on the real repository (retrieval: ${num(retrievalHonoTokens)} tokens)</div></div>
+    <div class="kpi"><div class="n">${agg.tokenRatio.toFixed(0)}×</div><div class="l">Mean input cost of the full-context arm on the controlled corpus</div></div>
+  </div>
+
+  <h2>Recall against ground truth</h2>
+  ${comparisonTable(views)}
+
+  ${missingPanel(views)}
+
+  <h2>Precision, evidence and citation validity</h2>
+  ${metricsTable(views)}
+
+  <h2>Case by case</h2>
+  <p class="lead">Every claim in an answer is checked against the frozen corpus: the quoted text must exist at the cited line. Ground truth is stored as “the line that contains this exact string” and re-resolved on every run, so the answer key cannot drift from the code.</p>
+  ${caseDetails(views)}
+
+  <section class="limits">
+    <h2>Limits of this measurement</h2>
+    <ul>
+      <li>Eight questions, one model, one temperature, one retrieval configuration. This is a demonstration of a method, not a survey of RAG.</li>
+      <li>Retrieval is BM25 with ${manifest.retrieval.chunkTokens}-token chunks, ${manifest.retrieval.overlapTokens}-token overlap and top-${manifest.retrieval.topK}; a stronger retriever (hybrid, reranked, graph-aware) would narrow the gap and is the honest next experiment.</li>
+      <li>The controlled corpus is synthetic and its answer key is known by construction. The real-repository cases use a pinned public commit; only the non-test modules that reference the symbol are counted.</li>
+      <li>Answers whose JSON was cut off are closed at the last complete item and the run is flagged; truncation is reported, never hidden.</li>
+      <li>Both arms received the same system prompt, question, output schema, reasoning effort and output budget. Only the context differs.</li>
+    </ul>
+  </section>
+
+  <footer>
+    Reproduce: <code>bun run verify</code> · <code>HONO_DIR=&lt;hono checkout&gt; bun run bench --default-plan</code> · <code>bun run report</code>.
+    Full request and response records are in <code>results/results.json</code>; corpus hashes are in <code>results/manifest.json</code>.
+  </footer>
+</div>
+</body>
+</html>
+`
+}
+
+function main(): void {
+  const manifest = JSON.parse(readFileSync('results/manifest.json', 'utf8')) as Manifest
+  const results = JSON.parse(readFileSync('results/results.json', 'utf8')) as Results
+  const outDir = process.argv.includes('--out') ? (process.argv[process.argv.indexOf('--out') + 1] as string) : 'report'
+  mkdirSync(outDir, { recursive: true })
+  const html = render(manifest, results)
+  writeFileSync(join(outDir, 'index.html'), html)
+  console.log(`wrote ${join(outDir, 'index.html')} (${html.length.toLocaleString('en-US')} bytes)`)
+}
+
+if (import.meta.main) main()

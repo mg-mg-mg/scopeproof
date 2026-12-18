@@ -1,0 +1,137 @@
+{
+  "description": "Ground truth for ScopeProof. A gold entry names a file and the exact text of the line that answers the question; src/score.ts resolves it to a line number on every run and refuses to run if the text is missing or appears twice in that file. `requiredPaths` lists the files that must be cited before the chain counts as complete.",
+  "cases": [
+    {
+      "id": "D1",
+      "corpus": "controlled",
+      "kind": "direct",
+      "question": "Which file declares the compiled retry-count default, and what value is it set to?",
+      "gold": [
+        { "path": "packages/config/src/defaults.ts", "contains": "export const DEFAULT_RETRY_COUNT = 3", "role": "declaration of the compiled default" }
+      ],
+      "requiredPaths": ["packages/config/src/defaults.ts"],
+      "note": "Single-hop lookup. A retriever that finds the config package answers this; it is the control that shows the comparison is not rigged against retrieval."
+    },
+    {
+      "id": "D2",
+      "corpus": "controlled",
+      "kind": "direct",
+      "question": "What retry budget does docs/retry-policy.md state for the platform, and which file does it name as the source of the default?",
+      "gold": [
+        { "path": "docs/retry-policy.md", "contains": "The retry budget is three attempts per operation", "role": "documented budget" }
+      ],
+      "requiredPaths": ["docs/retry-policy.md", "packages/config/src/defaults.ts"],
+      "note": "Second direct control: one documentation file answers it."
+    },
+    {
+      "id": "M1",
+      "corpus": "controlled",
+      "kind": "multi",
+      "question": "If DEFAULT_RETRY_COUNT changes from 3 to 0, which call sites stop retrying? List every affected call site with its file and line.",
+      "gold": [
+        { "path": "packages/config/src/index.ts", "contains": "const retryCount = overrides.retryCount ?? DEFAULT_RETRY_COUNT", "role": "resolver merges the default" },
+        { "path": "packages/core/src/retry/withRetry.ts", "contains": "const retries = resolved.retryCount ?? DEFAULT_RETRY_COUNT", "role": "wrapper fallback" },
+        { "path": "packages/plugins/src/retryPlugin.ts", "contains": "const retries = policy.retryCount ?? DEFAULT_RETRIES", "role": "plugin reads the alias" },
+        { "path": "packages/legacy/src/billingClient.ts", "contains": "retries: DEFAULT_RETRIES,", "role": "legacy client passes the alias into its transport" },
+        { "path": "packages/jobs/src/queueWorker.ts", "contains": "const policy = resolvePolicy()", "role": "worker inherits the resolved default" },
+        { "path": "packages/api/src/orders.ts", "contains": "await withRetry(() => postOrder(payload))", "role": "order service inherits the default" },
+        { "path": "packages/api/src/payments.ts", "contains": "await withRetry(() => postPayment(payload))", "role": "payment service inherits the default" },
+        { "path": "packages/cli/src/commands/sync.ts", "contains": "const { retryCount } = resolvePolicy(envOverrides)", "role": "sync command inherits the default" }
+      ],
+      "requiredPaths": [
+        "packages/config/src/index.ts",
+        "packages/core/src/retry/withRetry.ts",
+        "packages/plugins/src/retryPlugin.ts",
+        "packages/legacy/src/billingClient.ts",
+        "packages/jobs/src/queueWorker.ts",
+        "packages/api/src/orders.ts",
+        "packages/api/src/payments.ts",
+        "packages/cli/src/commands/sync.ts"
+      ],
+      "note": "The chain crosses five packages and one workaround: the billing client predates the resolver and reads a compatibility alias."
+    },
+    {
+      "id": "M2",
+      "corpus": "controlled",
+      "kind": "multi",
+      "question": "Which modules read the retry count through the compatibility alias DEFAULT_RETRIES instead of the original symbol?",
+      "gold": [
+        { "path": "packages/plugins/src/retryPlugin.ts", "contains": "const retries = policy.retryCount ?? DEFAULT_RETRIES", "role": "alias reader" },
+        { "path": "packages/legacy/src/billingClient.ts", "contains": "retries: DEFAULT_RETRIES,", "role": "alias reader" }
+      ],
+      "requiredPaths": ["packages/plugins/src/retryPlugin.ts", "packages/legacy/src/billingClient.ts", "packages/config/src/aliases.ts"],
+      "note": "Answering needs the alias declaration plus both readers; the alias file itself is not a call site but is required evidence."
+    },
+    {
+      "id": "M3",
+      "corpus": "controlled",
+      "kind": "multi",
+      "question": "Which tests would fail if DEFAULT_RETRY_COUNT changed from 3 to 0, and which assertion in each test fails?",
+      "gold": [
+        { "path": "packages/config/test/resolvePolicy.test.ts", "contains": "expect(policy.retryCount).toBe(3)", "role": "config default assertion" },
+        { "path": "packages/core/test/withRetry.test.ts", "contains": "expect(attempts).toBe(4)", "role": "retry wrapper assertion" },
+        { "path": "packages/plugins/test/retryPlugin.test.ts", "contains": "budget 3", "role": "plugin budget assertion" },
+        { "path": "packages/jobs/test/queueWorker.test.ts", "contains": "expect(calls).toBe(4)", "role": "worker attempt assertion" },
+        { "path": "packages/legacy/test/billingClient.test.ts", "contains": "expect(result.attempts).toBe(4)", "role": "legacy client assertion" }
+      ],
+      "requiredPaths": [
+        "packages/config/test/resolvePolicy.test.ts",
+        "packages/core/test/withRetry.test.ts",
+        "packages/plugins/test/retryPlugin.test.ts",
+        "packages/jobs/test/queueWorker.test.ts",
+        "packages/legacy/test/billingClient.test.ts"
+      ],
+      "note": "Tests are spread over four packages and none of them import the default directly except the config test."
+    },
+    {
+      "id": "M4",
+      "corpus": "controlled",
+      "kind": "multi",
+      "question": "Which code paths reach the retry plugin without importing withRetry or the retry plugin directly, and how is that indirection wired?",
+      "gold": [
+        { "path": "packages/core/src/pipeline.ts", "contains": "const plugin = getPlugin('retry')", "role": "registry lookup" },
+        { "path": "packages/plugins/src/registry.ts", "contains": "registerPlugin(retryPlugin)", "role": "registration" },
+        { "path": "packages/plugins/src/retryPlugin.ts", "contains": "export const retryPlugin = {", "role": "plugin identity" }
+      ],
+      "requiredPaths": ["packages/core/src/pipeline.ts", "packages/plugins/src/registry.ts", "packages/plugins/src/retryPlugin.ts"],
+      "note": "Grep for the retry symbol does not find the pipeline; the link is a string key in a registry."
+    },
+    {
+      "id": "H1",
+      "corpus": "hono",
+      "kind": "multi",
+      "question": "Trace how serveStatic turns a request path into the file it returns: path decoding, join, directory fallback, MIME resolution and precompressed encoding selection. List every non-test source line that participates.",
+      "gold": [
+        { "path": "src/middleware/serve-static/index.ts", "contains": "filename = tryDecodeURI(c.req.path)", "role": "decode request path" },
+        { "path": "src/middleware/serve-static/index.ts", "contains": "let path = join(root, filename)", "role": "join root and name" },
+        { "path": "src/middleware/serve-static/index.ts", "contains": "path = join(path, DEFAULT_DOCUMENT)", "role": "directory fallback" },
+        { "path": "src/middleware/serve-static/index.ts", "contains": "const mimeType = (options.mimes && getMimeType(path, options.mimes)) || getMimeType(path)", "role": "MIME resolution" },
+        { "path": "src/middleware/serve-static/index.ts", "contains": "COMPRESSIBLE_CONTENT_TYPE_REGEX.test(mimeType)", "role": "precompressed eligibility" },
+        { "path": "src/middleware/serve-static/path.ts", "contains": "export const defaultJoin", "role": "default join implementation" },
+        { "path": "src/utils/mime.ts", "contains": "export const getMimeType = (", "role": "MIME lookup" },
+        { "path": "src/utils/accept.ts", "contains": "export const parseAccept = (acceptHeader: string): Accept[]", "role": "Accept-Encoding parsing" }
+      ],
+      "requiredPaths": [
+        "src/middleware/serve-static/index.ts",
+        "src/middleware/serve-static/path.ts",
+        "src/utils/mime.ts",
+        "src/utils/accept.ts"
+      ],
+      "note": "Real repository at the pinned commit: the answer is one function plus four helpers in three directories."
+    },
+    {
+      "id": "H2",
+      "corpus": "hono",
+      "kind": "repo",
+      "question": "Which non-test source modules change behaviour if COMPRESSIBLE_CONTENT_TYPE_REGEX changes, and where exactly is it consumed?",
+      "gold": [
+        { "path": "src/utils/compress.ts", "contains": "export const COMPRESSIBLE_CONTENT_TYPE_REGEX =", "role": "definition" },
+        { "path": "src/middleware/compress/index.ts", "contains": "export { COMPRESSIBLE_CONTENT_TYPE_REGEX }", "role": "public re-export" },
+        { "path": "src/middleware/compress/index.ts", "contains": "const contentTypeFilter = options?.contentTypeFilter ?? COMPRESSIBLE_CONTENT_TYPE_REGEX", "role": "default filter" },
+        { "path": "src/middleware/serve-static/index.ts", "contains": "COMPRESSIBLE_CONTENT_TYPE_REGEX.test(mimeType)", "role": "precompressed eligibility" }
+      ],
+      "requiredPaths": ["src/utils/compress.ts", "src/middleware/compress/index.ts", "src/middleware/serve-static/index.ts"],
+      "note": "Symbol-lookup case on the real repository: the symbol name appears in every file that matters, so retrieval has a fair chance here."
+    }
+  ]
+}
