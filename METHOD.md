@@ -26,7 +26,9 @@ An earlier draft used ten files. At ten files a single chunk holds a whole file,
 retrieval call would have received the entire corpus and the comparison would have been
 meaningless — the retriever would look perfect for the wrong reason. The chain was therefore
 spread over seven packages and the corpus padded with realistic unrelated packages (auth, rate
-limit, telemetry, storage, mail) so that top-8 covers roughly a fifth of it. Retrieval is
+limit, telemetry, storage, mail). The measured effect: the controlled corpus is 101 chunks, and
+top-8 selects 7.9% of them (3.3–6.5% of source characters across the six controlled questions;
+5.6% for M1). Retrieval is
 measured, not handicapped: it still wins the direct questions and the top-20 runs.
 
 ## 3. Why some questions are scored against "symbol reference sets"
@@ -69,9 +71,10 @@ depends on our judgement of what "should" break.
   the question is what a change reaches, not what executes today. The synthetic corpus is a text
   fixture, not a runnable app: `packages/plugins/src/authPlugin.ts` imports a file the generator
   never wrote, so M4's registry paths are static wiring.
-- **Tolerance.** Every case matches a location within ±2 lines. Under exact-line matching, M3's
-  top-8 recall is 70.0% (3/5 and 4/5) instead of 90.0%; full context and top-20 stay at 100%. The
-  question asks which assertion fails, so the exact-line figure is the stricter reading.
+- **Tolerance.** Every case matches a location within ±2 lines. Exact-line matching, computed from
+  the same stored answers: M1 full 70.8% (87.5%), M3 retrieval top-8 70.0% (90.0%), M4 top-20
+  60.0% (80.0%), H2 retrieval 75.0% (100.0%); the other cases are unchanged. No case moves toward
+  retrieval under the stricter rule.
 
 ## 4. What would change the conclusion
 

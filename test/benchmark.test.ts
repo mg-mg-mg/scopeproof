@@ -154,6 +154,12 @@ describe('published benchmark integrity', () => {
     expect(() => parseArgs(['--repo=.', '--question', 'q'])).toThrow(/unknown option --repo=/)
   })
 
+  it('keeps the stored manifest in step with the fixture cases', () => {
+    expect(manifest.cases).toEqual(cases)
+    expect(Object.keys(manifest.gold).sort()).toEqual(cases.map((c) => c.id).sort())
+    for (const def of cases) expect(manifest.gold[def.id]?.length).toBe(def.gold.length)
+  })
+
   it('rejects malformed integers in the benchmark parser too', () => {
     expect(() => parseArgs(['--top-k', '3.5'])).toThrow(/whole number/)
     expect(() => parseArgs(['--repeat', '5oops'])).toThrow(/whole number/)

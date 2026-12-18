@@ -230,6 +230,17 @@ function wholeInt(flag: string, raw: string | undefined, fallback: number, min: 
   return value
 }
 
+/** Record both the primary retrieval budget and the sensitivity budget the plan uses. */
+export function retrievalBudgets(specs: RunSpec[], fallback: number): { topK: number; sensitivityTopK?: number } {
+  const ks = specs.filter((s) => s.topK > 0).map((s) => s.topK)
+  if (ks.length === 0) return { topK: fallback }
+  const counts = new Map<number, number>()
+  for (const k of ks) counts.set(k, (counts.get(k) ?? 0) + 1)
+  const primary = [...counts].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]?.[0] ?? fallback
+  const max = Math.max(...ks)
+  return max === primary ? { topK: primary } : { topK: primary, sensitivityTopK: max }
+}
+
 export function defaultSpecs(cases: CaseDef[]): RunSpec[] {
   const base = plan(cases, 'both', 'all', 1, DEFAULT_TOP_K)
   const stability = plan(cases.filter((c) => c.corpus === 'controlled' && c.kind === 'multi'), 'both', 'M1,M2,M3,M4', 2, DEFAULT_TOP_K).filter((s) => s.repeat > 1)
@@ -349,7 +360,7 @@ async function main(): Promise<void> {
       implementation: 'BM25 implemented in src/retrieve.ts',
       chunkTokens: 800,
       overlapTokens: 100,
-      topK: options.topK,
+      ...retrievalBudgets(specs, options.topK),
       tokenizer: 'lowercase, camelCase/snake_case split, stopwords removed, 1-char terms dropped',
       bm25: { k1: 1.2, b: 0.75 },
       chunks: buildIndex(controlledSources ?? load('controlled')).chunks.length,

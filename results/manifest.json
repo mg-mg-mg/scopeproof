@@ -144,7 +144,7 @@
         "packages/api/src/payments.ts",
         "packages/cli/src/commands/sync.ts"
       ],
-      "note": "Inclusion rule: a location is in the key when the compiled default can decide the retry count that flows through it — the declaration, the resolver merge, every call site or pass-through whose policy comes from the default, the defensive fallbacks, and the legacy alias readers. The chain crosses seven packages, and the billing client predates the resolver."
+      "note": "What the key counts: the policy-flow set — the resolver merge, every call site or pass-through whose policy comes from the compiled default, the defensive fallbacks, the alias readers, and the plugin's status decision. The declaration itself is D1's answer, not an M1 location. The chain crosses seven packages, and the billing client predates the resolver."
     },
     {
       "id": "M2",
@@ -718,5 +718,5 @@
       "topK": 8
     }
   ],
-  "rescoredAt": "2026-12-18T02:59:21.923Z"
+  "rescoredAt": "2026-12-18T03:26:14.463Z"
 }

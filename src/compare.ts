@@ -18,13 +18,13 @@
  * the same scoring code as the published benchmark.
  */
 
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { estTokens, serialize, corpusStats } from './corpus.ts'
 import { DEFAULT_TOP_K, buildIndex, retrieveFromIndex, retrievedTokens } from './retrieve.ts'
 import { checkCitation, resolveGold, score } from './score.ts'
 import type { Answer, Arm, CaseScore, GoldItem, Span } from './types.ts'
-import { DEFAULT_EXTS, DEFAULT_MAX_CHARS, DEFAULT_MAX_FILES, loadRepo, repoSlug } from './repo.ts'
+import { DEFAULT_EXTS, DEFAULT_MAX_CHARS, DEFAULT_MAX_FILES, loadRepo, redactUrl, repoSlug } from './repo.ts'
 import type { RepoInfo } from './repo.ts'
 import { ask, isStrictJson, messages } from './run.ts'
 import { parseAnswer, round4 } from './score.ts'
@@ -319,13 +319,33 @@ export function assertSafeOut(out: string, repoRoots: string[], projectRoot: str
       }
     }
   }
+  if (existsSync(abs)) {
+    const st = lstatSync(abs)
+    if (!st.isDirectory()) {
+      throw new Error(`--out must be a directory or a new path, not an existing ${st.isSymbolicLink() ? 'symlink' : 'file'}`)
+    }
+  }
+  for (const name of ['results.json', 'summary.md']) {
+    const file = join(abs, name)
+    if (existsSync(file) && lstatSync(file).isSymbolicLink()) {
+      throw new Error(`--out/${name} is a symlink; refusing to write through it`)
+    }
+  }
   return abs
 }
 
-/** Quote one argument so a shell replays it literally. */
+/** Write beside the target and rename into place, so a half-written artefact is never left behind. */
+function writeAtomic(path: string, data: string): void {
+  const tmp = `${path}.tmp-${process.pid}`
+  writeFileSync(tmp, data, { flag: 'wx' })
+  renameSync(tmp, path)
+}
+
+/** Quote one argument so a shell replays it literally, with credentials removed. */
 function shellQuote(arg: string): string {
-  if (/^[A-Za-z0-9_@%+=:,./-]+$/.test(arg)) return arg
-  return `'${arg.replace(/'/g, `'\\''`)}'`
+  const cleaned = /^(https?:\/\/|git@|ssh:\/\/|git:\/\/)/.test(arg) || /=\w+:\/\//.test(arg) ? (redactUrl(arg) ?? arg) : arg
+  if (/^[A-Za-z0-9_@%+=:,./-]+$/.test(cleaned)) return cleaned
+  return `'${cleaned.replace(/'/g, `'\\''`)}'`
 }
 
 /** Re-quote the original arguments for the "run it for real" hint, minus --dry-run. */
@@ -605,8 +625,8 @@ export async function compareRepo(options: RepoOptions): Promise<RepoComparison>
   }
 
   mkdirSync(outDir, { recursive: true })
-  writeFileSync(join(outDir, 'results.json'), `${JSON.stringify(comparison, null, 2)}\n`)
-  writeFileSync(join(outDir, 'summary.md'), `${renderSummary(comparison)}\n`)
+  writeAtomic(join(outDir, 'results.json'), `${JSON.stringify(comparison, null, 2)}\n`)
+  writeAtomic(join(outDir, 'summary.md'), `${renderSummary(comparison)}\n`)
   console.log(`\n${renderSummary(comparison)}`)
   console.log(`\nwritten to ${outDir}/results.json and ${outDir}/summary.md`)
   return comparison

@@ -2,7 +2,7 @@ Same model. Same question. Different context.
 
 ScopeProof gave @subquadratic Savant a 385-file repo twice: top-8 chunks vs one 863,188-token request.
 
-Tracing one URL to one served file: retrieval 62.5%, full context 100%.
+8 checkpoints of one URL-to-file trace: retrieval 62.5%, full context 100%.
 
 github.com/mg-mg-mg/scopeproof
 #BuiltWithSavant #contest

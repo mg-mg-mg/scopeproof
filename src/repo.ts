@@ -68,7 +68,7 @@ export function isRemote(target: string): boolean {
 /** Strip credentials embedded in a remote URL before it is printed or stored. */
 export function redactUrl(url: string | null): string | null {
   if (url === null) return null
-  return url.replace(/\/\/[^/@]+@/, '//')
+  return url.replace(/\/\/[^/@\s]+@/g, '//')
 }
 
 function stderrOf(proc: unknown): string {
@@ -85,6 +85,16 @@ function git(dir: string, args: string[]): { ok: boolean; out: string; err: stri
   }
 }
 
+/** NUL-delimited output, untouched: `trim()` would eat a leading space in a file name. */
+function gitRaw(dir: string, args: string[]): { ok: boolean; out: string; err: string } {
+  const proc = Bun.spawnSync(['git', '-C', dir, ...args])
+  return {
+    ok: proc.exitCode === 0,
+    out: proc.stdout.toString(),
+    err: proc.stderr.toString().trim(),
+  }
+}
+
 /**
  * Fetch a repository into the cache. A shallow clone of one commit is enough:
  * the comparison reads files, never history. `--refresh` re-clones.
@@ -92,7 +102,9 @@ function git(dir: string, args: string[]): { ok: boolean; out: string; err: stri
 export function cloneRepo(url: string, ref: string | null, refresh: boolean): { dir: string; cached: boolean } {
   const key = createHash('sha256').update(`${url}\0${ref ?? ''}`).digest('hex').slice(0, 16)
   const dir = join('.cache', 'repos', key)
-  const marker = join(dir, '.scopeproof-clone.json')
+  // The marker lives next to the checkout, never inside it: a cloned tree is untrusted
+  // input and could carry a symlink at the marker's path.
+  const marker = `${dir}.clone.json`
   const expected = JSON.stringify({ url: redactUrl(url), ref })
   if (existsSync(join(dir, '.git')) && existsSync(marker) && !refresh) {
     try {
@@ -122,10 +134,11 @@ export function cloneRepo(url: string, ref: string | null, refresh: boolean): { 
     rmSync(fresh, { recursive: true, force: true })
     throw new Error(`git clone ${redactUrl(url)} failed: ${(redactUrl(stderrOf(proc)) ?? "").slice(0, 400)}`)
   }
-  writeFileSync(join(fresh, '.scopeproof-clone.json'), `${expected}\n`)
   rmSync(dir, { recursive: true, force: true })
   const moved = Bun.spawnSync(['mv', fresh, dir])
-  if (moved.exitCode !== 0) throw new Error(`could not activate the clone: ${moved.stderr.toString().trim()}`)
+  if (moved.exitCode !== 0) throw new Error(`could not activate the clone: ${stderrOf(moved)}`)
+  rmSync(marker, { force: true })
+  writeFileSync(marker, `${expected}\n`, { flag: 'wx' })
   return { dir, cached: false }
 }
 
@@ -133,6 +146,7 @@ interface Candidate {
   abs: string
   rel: string
   bytes: number
+  untracked: boolean
 }
 
 function walk(root: string, dir: string, exts: Set<string>, out: Candidate[]): void {
@@ -159,7 +173,7 @@ function walk(root: string, dir: string, exts: Set<string>, out: Candidate[]): v
     } catch {
       continue
     }
-    out.push({ abs, rel: relative(root, abs).split(sep).join('/'), bytes: size })
+    out.push({ abs, rel: relative(root, abs).split(sep).join('/'), bytes: size, untracked: false })
   }
 }
 
@@ -198,14 +212,18 @@ export function loadRepo(target: string, options: LoadOptions = {}): LoadedRepo 
     if (ref !== null) throw new Error('--ref only applies to a remote --repo URL')
   }
 
-  const isGit = existsSync(join(root, '.git')) || git(root, ['rev-parse', '--is-inside-work-tree']).ok
+  const insideGit = git(root, ['rev-parse', '--is-inside-work-tree']).ok
+  if (!insideGit && existsSync(join(root, '.git'))) {
+    // A .git directory that git itself cannot read: walking would ignore .gitignore.
+    throw new Error(`${root} has a .git directory but git cannot read it; refusing to walk it`)
+  }
+  const isGit = insideGit
   let head: string | null = null
   let origin: string | null = null
   let dirty = false
   let selection: RepoInfo['selection'] = 'walk'
   const candidates: Candidate[] = []
   let untracked = 0
-  const includedUntracked = new Set<string>()
   const skippedCandidates = { tooLarge: 0, symlink: 0, outside: 0 }
   if (isGit) {
     const rev = git(root, ['rev-parse', 'HEAD'])
@@ -219,15 +237,14 @@ export function loadRepo(target: string, options: LoadOptions = {}): LoadedRepo 
     // git's own view: tracked files plus untracked files that are not ignored. This is
     // also what keeps .gitignore'd material (notes, local audit files) out of the
     // context that leaves the machine. If git cannot answer, fall back to walking.
-    const tracked = git(root, ['ls-files', '-z', '--cached'])
-    const others = git(root, ['ls-files', '-z', '--others', '--exclude-standard'])
-    if (!tracked.ok) {
-      // Failing open here would silently send ignored material (notes, secrets) to the
-      // model. A checkout whose file list cannot be read is an error, not a walk.
-      throw new Error(`git ls-files failed in ${root}: ${tracked.err.slice(0, 200)}`)
-    }
+    const tracked = gitRaw(root, ['ls-files', '-z', '--cached'])
+    const others = gitRaw(root, ['ls-files', '-z', '--others', '--exclude-standard'])
+    // Failing open here would silently send ignored material (notes, secrets) to the
+    // model. A checkout whose file list cannot be read is an error, not a walk.
+    if (!tracked.ok) throw new Error(`git ls-files failed in ${root}: ${tracked.err.slice(0, 200)}`)
+    if (!others.ok) throw new Error(`git ls-files --others failed in ${root}: ${others.err.slice(0, 200)}`)
     selection = 'git'
-    const untrackedSet = new Set(others.ok ? others.out.split('\0').filter((p) => p !== '') : [])
+    const untrackedSet = new Set(others.out.split('\0').filter((p) => p !== ''))
     const realRoot = realpathSync(root)
     const extSet = new Set(exts)
     const paths = [...new Set([...tracked.out.split('\0'), ...untrackedSet])].filter((p) => p !== '')
@@ -252,11 +269,7 @@ export function loadRepo(target: string, options: LoadOptions = {}): LoadedRepo 
         skippedCandidates.outside++
         continue
       }
-      candidates.push({ abs, rel, bytes: st.size })
-      if (untrackedSet.has(rel) && !includedUntracked.has(rel)) {
-        includedUntracked.add(rel)
-        untracked++
-      }
+      candidates.push({ abs, rel, bytes: st.size, untracked: untrackedSet.has(rel) })
     }
   } else if (source === 'local') {
     warnings.push('not a git checkout: the measured tree has no commit id, so the run cannot be reproduced from a pinned ref')
@@ -288,6 +301,7 @@ export function loadRepo(target: string, options: LoadOptions = {}): LoadedRepo 
     }
     chars += text.length
     sources.push({ path: candidate.rel, bytes: raw.byteLength, sha256: sha256(text), text, lines: splitLines(text) })
+    if (candidate.untracked) untracked++
   }
 
   if (sources.length === 0) {

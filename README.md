@@ -17,7 +17,8 @@ Built for **The Contextmaxxing Competition** with **SubQ Savant** (`subq-savant-
 ## 1. The result (measured, not claimed)
 
 Eight questions, one model, one system prompt, one output schema, one output budget. The only
-difference between the two runs is the context: top-8 BM25 chunks, or every file in one request.
+difference between the two runs is the context: top-8 BM25 chunks, or every file of the frozen,
+extension-filtered corpus in one request.
 
 | Case | Kind | Full context recall | Retrieval recall (top-8) | Retrieval recall (top-20) |
 |---|---|---:|---:|---:|
@@ -27,7 +28,7 @@ difference between the two runs is the context: top-8 BM25 chunks, or every file
 | M2 — which modules read the value through a compatibility alias | multi-file | **100%** | **100%** | **100%** |
 | M3 — which tests fail and on which assertion | multi-file | **100%** | 90.0% | **100%** |
 | M4 — which paths reach the plugin through a registry | multi-file | **80.0%** | 60.0% | **80.0%** |
-| H1 — trace `serveStatic` from request path to file (hono) | real repo | **100%** | 62.5% | — |
+| H1 — eight checkpoints of a `serveStatic` trace (hono) | real repo | **100%** | 62.5% | — |
 | H2 — impact set of `COMPRESSIBLE_CONTENT_TYPE_REGEX` (hono) | real repo | **100%** | **100%** | — |
 
 What the numbers say, including the parts that do not flatter the headline:
@@ -113,8 +114,9 @@ an invented `file:line` is counted as invalid instead of being taken on faith.
 
 Both arms receive the same system prompt, the same question, the same JSON output schema, the
 same `reasoning_effort: "low"`, the same `max_tokens: 16000` and the same `temperature: 1`.
-The retrieval arm gets top-k BM25 chunks; the full arm gets every file, once, with no chunking,
-no filtering and no summarisation. Files are serialised with `N: ` line prefixes so a cited
+The retrieval arm gets top-k BM25 chunks; the full arm gets every selected file of the frozen corpus
+(`.ts` and `.md`, 385 of hono's 559 tracked files), once, with no chunking, no ranking and no
+summarisation. Files are serialised with `N: ` line prefixes so a cited
 line number can be checked mechanically.
 
 ### Scoring
@@ -259,6 +261,10 @@ asserts the 28-request plan, the 12-entry M1 answer key and all 28 stored record
 
 - Eight questions, one model, one temperature, one retrieval configuration. This demonstrates
   a method; it is not a survey of RAG.
+- **H1's key is eight selected checkpoints** along the trace (path decode → join → directory
+  fallback → MIME → precompressed encoding → the three helpers), not every line that participates
+  in serving a file. The question asks for every participating line, so 62.5% and 100% measure
+  those checkpoints; the eight anchors are listed in `fixtures/cases.json`.
 - Retrieval is BM25 with 800-token chunks / 100-token overlap. Hybrid retrieval, reranking or
   graph-aware retrieval would narrow the gap and is the honest next experiment.
 - The controlled corpus is synthetic and its answer key is known by construction. It is a text
@@ -266,10 +272,20 @@ asserts the 28-request plan, the 12-entry M1 answer key and all 28 stored record
   (`packages/plugins/src/authPlugin.ts`) imports a file the generator never wrote, so M4's
   registry paths are static wiring rather than executed code. The real-repository cases count
   only non-test source modules, and only for the two questions asked.
-- Line matching uses a ±2 tolerance for every case. Under exact-line matching, M3's top-8 recall
-  is 70.0% (3/5 and 4/5) instead of 90.0%; full context and top-20 stay at 100%. The question
-  there asks which assertion in each test fails, so the exact-line number is the stricter read
-  of the same answers.
+- Line matching uses a ±2 tolerance for every case. Exact-line matching (same answers, no
+  tolerance) gives:
+
+  | Case | Full context | Retrieval top-8 | Retrieval top-20 |
+  |---|---:|---:|---:|
+  | M1 | 70.8% (87.5%) | 25.0% (25.0%) | 33.3% (33.3%) |
+  | M3 | 100% (100%) | 70.0% (90.0%) | 100% (100%) |
+  | M4 | 80.0% (80.0%) | 60.0% (60.0%) | 60.0% (80.0%) |
+  | H2 | 100% (100%) | 75.0% (100%) | — |
+  | D1, D2, M2, H1 | unchanged | unchanged | — |
+
+  Parentheses are the published tolerant figures. The tolerance gives credit for citing a call
+  site one or two lines away; under exact matching no case moves toward retrieval (the M4 top-20
+  tie becomes a full-context win).
 - Two M1 key entries (the plugin's alias fallback and the wrapper's `?? DEFAULT_RETRY_COUNT`)
   are defensive paths that the current resolver makes unreachable at runtime. They are kept
   because the metric is static reachability of the default, and that is stated with the key.

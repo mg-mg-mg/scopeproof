@@ -12,24 +12,24 @@ Everything below is ready to paste. Only the personal fields and the posting its
 | Entry form | https://subq.ai/contextmax#entry-form |
 | Rules | https://subq.ai/contextmax/rules |
 
-## 2. X post (273 weighted characters — fits)
+## 2. X post (277 weighted characters — fits)
 
 ```
 Same model. Same question. Different context.
 
 ScopeProof gave @subquadratic Savant a 385-file repo twice: top-8 chunks vs one 863,188-token request.
 
-Tracing one URL to one served file: retrieval 62.5%, full context 100%.
+8 checkpoints of one URL-to-file trace: retrieval 62.5%, full context 100%.
 
 github.com/mg-mg-mg/scopeproof
 #BuiltWithSavant #contest
 ```
 
-(273 weighted characters — fits. Numbers are the hono H1 case, so the post never mixes corpora.)
+(277 weighted characters — fits. Numbers are the hono H1 case, so the post never mixes corpora.)
 
 Attach all four images from `docs/screenshots/` (the contest accepts screenshots in place of a video):
 
-1. `01-recall-table.png` — the headline comparison table
+1. `01-recall-table.png` — the headline comparison table (H1 is eight selected checkpoints, not every line of the trace)
 2. `03-ground-truth-per-arm.png` — ground truth with ✔/✘ per arm
 3. `04-two-answers.png` — the two answers side by side (the retrieval answer admits the call sites' paths are not in its context)
 4. `02-missing-evidence.png` — the ground-truth locations retrieval never saw
@@ -80,7 +80,7 @@ judge-facing part: the same CLI runs the comparison on any repository, no answer
   context (63.6%), full arm 26.5× the retrieval arm's input tokens. Evidence: `docs/repo-demo.json`,
   section "Run it on your own repository" on the report page.
 - `bun run verify` — all 38 ground-truth anchors resolve against both frozen corpora (M1 carries 12 of them).
-- `bun test` — 75 tests pass, including the integrity guard for the published benchmark
+- `bun test` — 76 tests pass, including the integrity guard for the published benchmark
   (28-request plan, 12-entry M1 key, all 28 stored records re-scored from their raw responses)
   and generic `--repo` loading, output isolation and CLI hardening.
 - 28 measured requests stored with raw responses, `usage`, latency and truncation flags. Scores were
