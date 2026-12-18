@@ -560,6 +560,8 @@ export async function compareRepo(options: RepoOptions): Promise<RepoComparison>
   const outDir = assertSafeOut(options.out ?? join('out', repoSlug(info)), [info.path])
   // Say it before the first request, not after: the context leaves this machine.
   for (const warning of allWarnings) console.log(`warning: ${warning}`)
+  // Create the destination before spending anything, so an unusable path fails now.
+  if (!options.dryRun) mkdirSync(outDir, { recursive: true })
 
   const index = buildIndex(sources)
   const hits = retrieveFromIndex(index, options.question, options.topK)
@@ -652,7 +654,6 @@ export async function compareRepo(options: RepoOptions): Promise<RepoComparison>
     warnings: allWarnings,
   }
 
-  mkdirSync(outDir, { recursive: true })
   writeAtomic(join(outDir, 'results.json'), `${JSON.stringify(comparison, null, 2)}\n`)
   writeAtomic(join(outDir, 'summary.md'), `${renderSummary(comparison)}\n`)
   console.log(`\n${renderSummary(comparison)}`)

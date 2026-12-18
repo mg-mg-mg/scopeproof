@@ -151,7 +151,9 @@ bun run bench --repo <path-or-url> --question "…"       # any tree, no answer 
   `aa9467bcdbb4fc82e2b94c12d6d7cf2692c432d6`. The clone is shallow and detached, so the run is
   pinned to that commit.
 - `SUBQ_API_KEY` must be in the environment. No key is stored in this repository, and
-  `results/` contains no credentials.
+  `results/` contains no credentials. `--repo` refuses a URL with embedded credentials (use a git
+  credential helper); `bun run` echoes its arguments, so `bun run --silent bench …` if one ever
+  carries something you would not print.
 - Individual runs: `bun run bench --arm full --case M1 --repeat 3 --out scratch-full/`,
   `bun run bench --arm retrieval --case M1 --top-k 20 --out scratch-k20/`.
 - `bun run rescore` recomputes every score from the stored responses after an answer-key or rule
