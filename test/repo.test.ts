@@ -188,8 +188,15 @@ describe('generic CLI', () => {
     expect(() => parseRepoArgs(['--repo', '.', '--question', 'q', '--max-chars', '0'])).toThrow(/whole positive integer/)
   })
 
-  it('rejects a repository argument that embeds credentials', () => {
-    expect(() => parseRepoArgs(['--repo', 'https://user:token@github.com/a/b.git', '--question', 'q'])).toThrow(/must not embed credentials/)
+  it('rejects a repository argument that embeds credentials or a query string', () => {
+    for (const repo of [
+      'https://user:token@github.com/a/b.git',
+      'https://github.com/a/b.git?private_token=DEMO',
+      'https://github.com/a/b.git?X-Amz-Signature=DEMO',
+      'https://github.com/a/b.git#frag',
+    ]) {
+      expect(() => parseRepoArgs(['--repo', repo, '--question', 'q'])).toThrow(/must not carry credentials/)
+    }
   })
 
   it('redacts credentials from the replay command and quotes shell metacharacters', () => {

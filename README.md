@@ -108,10 +108,10 @@ A gold entry is not a line number; it is **the line that contains this exact str
 ```
 
 `bun run verify` resolves every anchor on every run and fails if a string is missing or appears
-twice in a file. Citation checking is the same idea in reverse: a model's quote must exist at
-the line it cited (whitespace-normalised; the quote may start up to two lines before the cited
-line and run up to three lines past it, and a quote that contains the cited line counts too), so
-an invented `file:line` is counted as invalid instead of being taken on faith.
+twice in a file. Citation checking is the same idea in reverse: a model's quote, at least four
+characters after whitespace normalisation, must occur in the six lines from two before the cited
+line to three after it. Nothing else counts, so an invented `file:line` is reported as invalid
+instead of being taken on faith.
 
 ### The two arms differ only in context
 
@@ -292,6 +292,10 @@ asserts the 28-request plan, the 12-entry M1 answer key and all 28 stored record
   Parentheses are the published tolerant figures. The tolerance gives credit for citing a call
   site one or two lines away. Exact matching narrows M1's lead (62.5 → 45.8 points), turns the
   H2 and M4 top-20 ties into full-context wins, and still yields no retrieval win.
+- M1's twelve checkpoints leave out indirect callers of helpers that themselves retry with the
+  default: `packages/api/src/orders.ts:10` and `packages/api/src/payments.ts:11` call `send()`, so
+  those operations stop retrying too, but they are not in the key. The published percentages are
+  recall against the twelve, not against every affected operation.
 - Two M1 key entries (the plugin's alias fallback and the wrapper's `?? DEFAULT_RETRY_COUNT`)
   are defensive paths that the current resolver makes unreachable at runtime. They are kept
   because the metric is static reachability of the default, and that is stated with the key.
@@ -311,9 +315,11 @@ asserts the 28-request plan, the 12-entry M1 answer key and all 28 stored record
     recall is unchanged because both lines fall inside the ±2 tolerance.
   - After a later audit, matching became one-to-one and maximum-cardinality (a location satisfies at
     most one anchor), and the "quote contains the cited line" exception was removed. Recall is
-    unchanged for all 28 responses; precision fell to 7–80% in ten records because over-citation is
-    no longer double-counted, and M1's evidence metric fell when `core/src/http/request.ts` was added
-    to its required paths (M4's top-20 likewise, 100% → 75%).
+    unchanged for all 28 responses. Precision fell in ten records because several answer locations
+    could previously take credit for the same anchor (H1 full: 16 credited locations, eight anchors);
+    precision is now 7–80% across all records and 7–67% across those ten. Evidence completeness
+    changed with the required-file corrections: M1 retrieval 25.0% → 22.2%, M4 full 83.3% → 87.5%,
+    M4 retrieval 66.7% → 50.0%, M4 top-20 100% → 75.0%.
   - The citation window was widened after the first pass: a quote that originally had to appear from the
     cited line through three lines after it may now start two lines before the cited line. One published
     citation depends on it: M1 retrieval repeat 1 cites `docs/caching.md:5` for text that is on line 4.

@@ -267,8 +267,10 @@ export function summarise(records: RunRecord[], cases: CaseDef[]): SummaryRow[] 
     const [caseId, arm, topK] = key.split('|') as [string, Arm, string]
     const def = cases.find((c) => c.id === caseId)
     const scored = list.filter((r) => r.score !== null)
+    // An unparsable answer counts as zero recall, not as a run that never happened:
+    // dropping it would lift the arm's average.
     const mean = (pick: (s: CaseScore) => number): number =>
-      scored.length === 0 ? 0 : round4(scored.reduce((sum, r) => sum + pick(r.score as CaseScore), 0) / scored.length)
+      list.length === 0 ? 0 : round4(list.reduce((sum, r) => sum + (r.score ? pick(r.score) : 0), 0) / list.length)
     const usage = list.reduce((sum, r) => sum + (r.attempt.usage?.prompt_tokens ?? 0), 0)
     rows.push({
       caseId,
@@ -286,6 +288,7 @@ export function summarise(records: RunRecord[], cases: CaseDef[]): SummaryRow[] 
       promptTokens: list.length === 0 ? 0 : Math.round(usage / list.length),
       latencyMs: Math.round(list.reduce((sum, r) => sum + r.attempt.latencyMs, 0) / list.length),
       truncated: list.filter((r) => r.attempt.finishReason === 'length').length,
+      unparsed: list.length - scored.length,
     })
   }
   rows.sort((a, b) => (a.caseId < b.caseId ? -1 : a.caseId > b.caseId ? 1 : a.arm < b.arm ? -1 : 1))
@@ -293,9 +296,8 @@ export function summarise(records: RunRecord[], cases: CaseDef[]): SummaryRow[] 
 }
 
 function means(list: RunRecord[]): number {
-  const scored = list.filter((r) => r.score !== null)
-  if (scored.length === 0) return 0
-  return round4(scored.reduce((sum, r) => sum + (r.score as CaseScore).citationValidRate, 0) / scored.length)
+  if (list.length === 0) return 0
+  return round4(list.reduce((sum, r) => sum + (r.score?.citationValidRate ?? 0), 0) / list.length)
 }
 
 async function main(): Promise<void> {

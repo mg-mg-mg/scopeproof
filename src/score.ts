@@ -128,8 +128,12 @@ function coerceItems(value: unknown): AnswerItem[] {
     const record = entry as Record<string, unknown>
     const path = typeof record['path'] === 'string' ? record['path'].replace(/^\.\//, '') : ''
     const rawLine = record['line'] ?? record['lines']
-    const line = typeof rawLine === 'number' ? rawLine : Number.parseInt(String(rawLine ?? ''), 10)
-    if (path === '' || !Number.isFinite(line)) continue
+    // A line number is a positive integer. `0`, `1.5` and `"1xyz"` are not coordinates, and
+    // accepting them would let an item earn recall while failing citation validity.
+    const line = typeof rawLine === 'number'
+      ? (Number.isInteger(rawLine) && rawLine >= 1 ? rawLine : Number.NaN)
+      : (/^\d+$/.test(String(rawLine ?? '')) ? Number.parseInt(String(rawLine), 10) : Number.NaN)
+    if (path === '' || !Number.isInteger(line) || line < 1) continue
     items.push({
       path,
       line,

@@ -69,6 +69,15 @@ describe('answer parsing', () => {
     expect(parsed?.affected.length).toBe(2)
   })
 
+  it('drops items whose line is not a positive integer', () => {
+    for (const line of [0, 1.5, '1xyz', -3]) {
+      const content = JSON.stringify({ answer: 'x', affected: [{ path: 'a.ts', line, quote: 'q', why: '' }], citations: [] })
+      expect(parseAnswer(content)).toBeNull()
+    }
+    const ok = JSON.stringify({ answer: 'x', affected: [{ path: 'a.ts', line: '7', quote: 'q', why: '' }], citations: [] })
+    expect(parseAnswer(ok)?.affected[0]?.line).toBe(7)
+  })
+
   it('returns null when there is nothing to parse', () => {
     expect(parseAnswer('I could not find anything.')).toBeNull()
   })
@@ -112,6 +121,22 @@ describe('scoring', () => {
     const result = score(sources, [gold], answer, [gold.path])
     expect(result.recall).toBe(1)
     expect(result.precision).toBe(0.5)
+  })
+})
+
+describe('citation accounting', () => {
+  const gold = resolveGold(sources, { path: 'packages/config/src/defaults.ts', contains: 'export const DEFAULT_RETRY_COUNT = 3', role: 'r' })
+  it('checks every supplied quote, including a second one at the same location', () => {
+    const answer: Answer = {
+      answer: 'x',
+      affected: [{ path: gold.path, line: gold.line, quote: 'export const DEFAULT_RETRY_COUNT = 3', why: '' }],
+      citations: [{ path: gold.path, line: gold.line, quote: 'an invented sentence that is not in the file', why: '' }],
+    }
+    const result = score(sources, [gold], answer, [gold.path])
+    expect(result.citationsCount).toBe(2)
+    expect(result.citationsValid).toBe(1)
+    expect(result.invalidCitations.length).toBe(1)
+    expect(result.recall).toBe(1)
   })
 })
 

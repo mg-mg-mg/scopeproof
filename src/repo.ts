@@ -85,15 +85,14 @@ export function isRemote(target: string): boolean {
 /** Strip credentials embedded in a remote URL before it is printed or stored. */
 export function redactUrl(url: string | null): string | null {
   if (url === null) return null
-  return url
-    .replace(/\/\/[^/@\s]+@/g, '//')
-    .replace(/([?&](?:access_token|token|api_key|apikey|key|password|passwd|secret|sig|signature|credential|auth)=)[^&\s]*/gi, '$1***')
+  // Drop the query and fragment entirely: a repository URL needs neither, and a query is
+  // where tokens of every naming convention hide.
+  return url.replace(/\/\/[^/@\s]+@/g, '//').split(/[?#]/)[0] as string
 }
 
-/** True when a URL carries credentials in its userinfo or a credential-shaped query parameter. */
+/** True when a remote URL carries userinfo or any query string. */
 export function hasEmbeddedCredentials(url: string): boolean {
-  if (/\/\/[^/@\s]+@/.test(url)) return true
-  return /[?&](?:access_token|token|api_key|apikey|key|password|passwd|secret|sig|signature|credential|auth)=/i.test(url)
+  return /\/\/[^/@\s]+@/.test(url) || url.includes('?') || url.includes('#')
 }
 
 function stderrOf(proc: unknown): string {

@@ -119,7 +119,17 @@ export function spanCovers(spans: Span[], path: string, line: number): boolean {
   return spans.some((span) => span.path === path && line >= span.startLine && line <= span.endLine)
 }
 
-function dedupeItems(items: { path: string; line: number; quote: string; why: string }[]): { path: string; line: number; quote: string; why: string }[] {
+type Item = { path: string; line: number; quote: string; why: string }
+
+/** Every supplied item, validated; duplicates are kept so each quote is checked. */
+function validateItems(sources: Parameters<typeof checkCitation>[0], items: Item[]): { item: Item; valid: boolean; reason: string }[] {
+  return items.map((item) => {
+    const check = checkCitation(sources, item)
+    return { item, valid: check.valid, reason: check.reason }
+  })
+}
+
+function dedupeItems(items: Item[]): Item[] {
   const seen = new Set<string>()
   const out: { path: string; line: number; quote: string; why: string }[] = []
   for (const item of items) {
@@ -131,10 +141,11 @@ function dedupeItems(items: { path: string; line: number; quote: string; why: st
   return out
 }
 
-/** Verified named locations of one arm, in both `affected` and `citations`. */
-function verifiedItems(sources: Parameters<typeof checkCitation>[0], answer: Answer | null): { path: string; line: number; quote: string; why: string }[] {
+/** Verified named locations of one arm, deduplicated after every quote has been checked. */
+function verifiedItems(sources: Parameters<typeof checkCitation>[0], answer: Answer | null): Item[] {
   if (!answer) return []
-  return dedupeItems([...answer.affected, ...answer.citations]).filter((item) => checkCitation(sources, item).valid)
+  const checked = validateItems(sources, [...answer.affected, ...answer.citations])
+  return dedupeItems(checked.filter((entry) => entry.valid).map((entry) => entry.item))
 }
 
 export function coverageOf(fullAnswer: Answer | null, spans: Span[], sources: Parameters<typeof checkCitation>[0]): Coverage {
@@ -244,7 +255,7 @@ export function parseRepoArgs(argv: string[]): RepoOptions {
   // A URL with credentials would be printed by the runner, stored in the clone's remote
   // and echoed back on failure. Use a credential helper instead.
   if (hasEmbeddedCredentials(repo)) {
-    throw new Error('--repo must not embed credentials; configure a git credential helper or use an unauthenticated URL')
+    throw new Error('--repo must not carry credentials or a query string; use an unauthenticated URL and a git credential helper')
   }
   const question = values.get('question')?.trim()
   if (!question) throw new Error(`--question is required (one question about this tree)\n\n${USAGE}`)
@@ -518,14 +529,12 @@ export function renderSummary(comparison: RepoComparison): string {
 async function runOneArm(options: RepoOptions, arm: Arm, sources: Parameters<typeof serialize>[0], context: string, spans: Span[] | null, gold: GoldItem[] | null, requiredPaths: string[]): Promise<ArmReport> {
   const attempt = await ask(messages(context, options.question))
   const parsedAnswer: Answer | null = attempt.ok ? parseAnswer(attempt.content) : null
-  const items = parsedAnswer ? dedupeItems([...parsedAnswer.affected, ...parsedAnswer.citations]) : []
-  const invalid: InvalidCitation[] = []
-  let valid = 0
-  for (const item of items) {
-    const check = checkCitation(sources, item)
-    if (check.valid) valid++
-    else invalid.push({ path: item.path, line: item.line, quote: item.quote, reason: check.reason })
-  }
+  const supplied = parsedAnswer ? [...parsedAnswer.affected, ...parsedAnswer.citations] : []
+  // Check every supplied quote, including a second quote at an already-claimed location.
+  const checked = validateItems(sources, supplied)
+  const valid = checked.filter((entry) => entry.valid).length
+  const invalid: InvalidCitation[] = checked.filter((entry) => !entry.valid).map((entry) => ({ path: entry.item.path, line: entry.item.line, quote: entry.item.quote, reason: entry.reason }))
+  const items = parsedAnswer ? dedupeItems(supplied) : []
   let caseScore: CaseScore | null = null
   if (gold !== null && parsedAnswer !== null) {
     const resolved = gold.map((item) => resolveGold(sources, item))

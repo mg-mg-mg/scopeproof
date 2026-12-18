@@ -195,4 +195,6 @@ export interface SummaryRow {
   promptTokens: number
   latencyMs: number
   truncated: number
+  /** Runs whose answer could not be parsed; each counts as zero recall in the means. */
+  unparsed: number
 }
