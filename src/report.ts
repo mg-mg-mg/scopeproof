@@ -278,7 +278,7 @@ export function render(manifest: Manifest, results: Results): string {
       <span class="badge">reasoning <b>${esc(manifest.reasoningEffort)}</b> · max_tokens <b>${num(manifest.maxTokens)}</b></span>
       <span class="badge">controlled corpus <b>${num(manifest.controlled.files)} files · ${num(manifest.controlled.chars)} chars</b></span>
       <span class="badge">hono <b>${num(manifest.hono.files)} files · ${num(manifest.hono.estTokens)} est. tokens</b></span>
-      <span class="badge">retrieval <b>BM25 · ${manifest.retrieval.chunkTokens}-token chunks · top-${manifest.retrieval.topK}</b></span>
+      <span class="badge">retrieval <b>BM25 · ${manifest.retrieval.chunkTokens}-token chunks · top-8</b></span>
       <span class="badge">generated <b>${esc(generated)} UTC</b></span>
     </div>
   </header>
@@ -306,7 +306,7 @@ export function render(manifest: Manifest, results: Results): string {
     <h2>Limits of this measurement</h2>
     <ul>
       <li>Eight questions, one model, one temperature, one retrieval configuration. This is a demonstration of a method, not a survey of RAG.</li>
-      <li>Retrieval is BM25 with ${manifest.retrieval.chunkTokens}-token chunks, ${manifest.retrieval.overlapTokens}-token overlap and top-${manifest.retrieval.topK}; a stronger retriever (hybrid, reranked, graph-aware) would narrow the gap and is the honest next experiment.</li>
+      <li>Retrieval is BM25 with ${manifest.retrieval.chunkTokens}-token chunks, ${manifest.retrieval.overlapTokens}-token overlap and top-8, plus one top-20 sensitivity run per multi-file case; a stronger retriever (hybrid, reranked, graph-aware) would narrow the gap and is the honest next experiment.</li>
       <li>The controlled corpus is synthetic and its answer key is known by construction. The real-repository cases use a pinned public commit; only the non-test modules that reference the symbol are counted.</li>
       <li>Answers whose JSON was cut off are closed at the last complete item and the run is flagged; truncation is reported, never hidden.</li>
       <li>Both arms received the same system prompt, question, output schema, reasoning effort and output budget. Only the context differs.</li>

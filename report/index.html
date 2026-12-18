@@ -70,7 +70,7 @@
       <span class="badge">reasoning <b>low</b> · max_tokens <b>16,000</b></span>
       <span class="badge">controlled corpus <b>101 files · 101,383 chars</b></span>
       <span class="badge">hono <b>385 files · 690,014 est. tokens</b></span>
-      <span class="badge">retrieval <b>BM25 · 800-token chunks · top-20</b></span>
+      <span class="badge">retrieval <b>BM25 · 800-token chunks · top-8</b></span>
       <span class="badge">generated <b>2026-12-18 02:11 UTC</b></span>
     </div>
   </header>
@@ -284,7 +284,7 @@
     <h2>Limits of this measurement</h2>
     <ul>
       <li>Eight questions, one model, one temperature, one retrieval configuration. This is a demonstration of a method, not a survey of RAG.</li>
-      <li>Retrieval is BM25 with 800-token chunks, 100-token overlap and top-20; a stronger retriever (hybrid, reranked, graph-aware) would narrow the gap and is the honest next experiment.</li>
+      <li>Retrieval is BM25 with 800-token chunks, 100-token overlap and top-8, plus one top-20 sensitivity run per multi-file case; a stronger retriever (hybrid, reranked, graph-aware) would narrow the gap and is the honest next experiment.</li>
       <li>The controlled corpus is synthetic and its answer key is known by construction. The real-repository cases use a pinned public commit; only the non-test modules that reference the symbol are counted.</li>
       <li>Answers whose JSON was cut off are closed at the last complete item and the run is flagged; truncation is reported, never hidden.</li>
       <li>Both arms received the same system prompt, question, output schema, reasoning effort and output budget. Only the context differs.</li>

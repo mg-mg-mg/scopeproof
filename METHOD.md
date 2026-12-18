@@ -1,0 +1,58 @@
+# Method — how ScopeProof avoids grading itself
+
+A benchmark that compares "retrieval" with "long context" is easy to rig: pick only questions
+retrieval is bad at, weaken the retriever, or let the answer key drift until it matches whatever
+the preferred arm said. This file records the decisions that were fixed *before* the first
+measured request, so a reader can check them against the results.
+
+## 1. Fixed before measuring
+
+| Decision | Value | Why |
+|---|---|---|
+| Model | `subq-savant-1.4` via `https://api.subq.ai/v1/chat/completions` | one model for both arms |
+| `reasoning_effort` | `low` | the least reasoning Savant offers ("thinking cannot be disabled"); identical for both arms |
+| `max_tokens` | `16000` | reasoning and answer share the budget; a smaller cap truncated the full arm and would have made it look worse |
+| `temperature` | `1` | the only value Savant accepts |
+| System prompt, question, JSON schema | byte-identical across arms | the context is the only variable |
+| Retrieval | BM25, 800-token chunks, 100-token overlap, top-8 | ordinary defaults; not tuned against these questions |
+| Retrieval sensitivity | top-20 re-run on every multi-file case | if the gap closes with budget, say so |
+| Answer key | written before results, stored as "the line that contains this exact string" | cannot be edited to fit an answer |
+| Direct-lookup controls | 2 of 8 questions | if retrieval could not win *any* question, the comparison would be suspect |
+| Both arms' failures | published | a case where full context loses is reported like any other |
+
+## 2. Why the controlled corpus is 101 files
+
+An earlier draft used ten files. At ten files a single chunk holds a whole file, so a top-20
+retrieval call would have received the entire corpus and the comparison would have been
+meaningless — the retriever would look perfect for the wrong reason. The chain was therefore
+spread over five packages and the corpus padded with realistic unrelated packages (auth, rate
+limit, telemetry, storage, mail) so that top-8 covers roughly a fifth of it. Retrieval is
+measured, not handicapped: it still wins the direct questions and the top-20 runs.
+
+## 3. Why some questions are scored against "symbol reference sets"
+
+On the real repository, a behavioural answer key cannot be known by construction. The two hono
+cases are therefore:
+
+- **H1** a trace: the chain path → decode → join → directory fallback → MIME → precompressed
+  encoding is enumerated in the source, and each hop is anchored to one line.
+- **H2** a reference set: the non-test modules that consume a specific exported symbol.
+
+Both are mechanical: anyone can re-derive the key from the pinned commit with `grep`. Neither
+depends on our judgement of what "should" break.
+
+## 4. What would change the conclusion
+
+- A hybrid or reranked retriever closing the M1 gap would show the failure is about retrieval
+  strength, not about chunking as such.
+- A second repository would show whether the alias/registry pattern is representative.
+- Repeated runs at higher temperature would show how much of the difference is sampling noise.
+  The multi-file cases are already run twice; both repeats are in `results/results.json`.
+
+## 5. Publication rules followed
+
+- The hono source is read from a local checkout of the public MIT-licensed repository; it is not
+  redistributed. Only derived line numbers and short quoted snippets appear in results.
+- No API key, token, environment file or personal path is committed. `results/manifest.json`
+  records corpus hashes, not credentials.
+- Every number in the README comes from `results/results.json`; nothing is estimated in prose.
