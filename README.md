@@ -39,8 +39,8 @@ What the numbers say, including the parts that do not flatter the headline:
   average (one run 11/11, one 10/11).
 - **Retrieval is not a straw man.** It matched full context on both direct lookups, on the
   alias question, on the real-repository symbol question, and it *beat* full context at
-  top-20 on M4. It costs **16× less input** on the controlled corpus (2.1k vs 33.6k prompt
-  tokens) and **165× less** on the real repository (5.2k vs 863k).
+  top-20 on M4. It needs **17× less input** on the controlled corpus (2.1k vs 33.6k prompt
+  tokens per question) and **165× less** on the real repository (5.2k vs 863k).
 - **Precision is modest for both arms** (15–83%). Both models over-cite, and the arm that sees
   more code names more locations. That is reported rather than hidden: see the precision column
   in the [report](report/index.html).
