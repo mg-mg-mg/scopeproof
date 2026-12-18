@@ -56,6 +56,9 @@
   .tag { font-size:10.5px; text-transform:uppercase; letter-spacing:0.05em; color:var(--ink2); margin-left:6px; }
   .quote { font:12px ui-monospace, monospace; color:#22303c; background:#f7f8fa; padding:4px 6px; border-radius:4px; margin-top:4px; white-space:pre-wrap; }
   .why { color:var(--ink2); margin-top:3px; }
+  .repo { border-top:2px solid var(--ink); margin-top:44px; padding-top:16px; }
+  .repo pre { background:#fff; border:1px solid var(--line); border-radius:8px; padding:12px 14px; overflow-x:auto; }
+  .repo pre code { background:none; padding:0; font-size:12.5px; }
   .limits { border-top:2px solid var(--ink); margin-top:44px; padding-top:16px; }
   .limits li { margin-bottom:6px; color:var(--ink2); }
   footer { margin-top:40px; color:var(--ink2); font-size:12.5px; }
@@ -280,6 +283,23 @@
         </div>
       </details>
 
+  <section class="repo">
+    <h2>Run it on your own repository</h2>
+    <p class="lead">The published comparison needs an answer key written before the first request. Generic mode runs the same two arms on a tree it has never seen and reports what is still checkable without one: every quote at its cited line, and which verified locations in the full-context answer were absent from the retrieval context.</p>
+    <pre><code>bun run bench --repo &lt;path-or-url&gt; --question "&lt;your question&gt;"</code></pre>
+    <p class="lead">Measured example — <b>expressjs/express</b> at <code>43fca52</code>, 146 files, 697,976 characters:</p>
+    <table class="cmp">
+      <thead><tr><th scope="col">Arm</th><th scope="col">Prompt tokens</th><th scope="col">Wall time</th><th scope="col">Locations named</th><th scope="col">Quotes valid</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Full repository context</th><td>256,118</td><td>49.1 s</td><td>11</td><td>11/11</td></tr>
+        <tr><th scope="row">BM25 retrieval · top-8</th><td>9,651</td><td>45.1 s</td><td>7</td><td>7/7</td></tr>
+      </tbody>
+    </table>
+    <p class="caption">Question: “Which code paths read the 'trust proxy' setting, and what would change if its default value were different?”. The full-context answer named 11 separately verified locations; the retrieval context contained 7 of them (63.6%). Full context used 26.5× the retrieval arm's input tokens.</p>
+    <ul class="misslist"><li><code>lib/application.js:99</code><span class="role">This is where the default 'trust proxy' value is established for every app.</span></li><li><code>lib/application.js:111</code><span class="role">Mounted apps check this marker before inheriting the parent's trust-proxy function.</span></li><li><code>lib/request.js:301</code><span class="role">req.protocol reads the compiled trust function before honoring X-Forwarded-Proto.</span></li><li><code>lib/request.js:303</code><span class="role">Shows the trust function gating X-Forwarded-Proto handling in req.protocol.</span></li></ul>
+    <p class="caption">This is not recall against ground truth: there is none for an arbitrary tree. It is the full-context arm's own answer, citation-checked, used as the reference set, so a location that arm missed is invisible here. <code>--gold &lt;file&gt;</code> scores both arms against a real key; <code>--dry-run</code> indexes the tree and prints the plan without calling the model.</p>
+  </section>
+
   <section class="limits">
     <h2>Limits of this measurement</h2>
     <ul>
@@ -294,7 +314,7 @@
   </section>
 
   <footer>
-    Reproduce: <code>bun run verify</code> · <code>HONO_DIR=&lt;hono checkout&gt; bun run bench --default-plan</code> · <code>bun run report</code>.
+    Reproduce: <code>bun run verify</code> · <code>HONO_DIR=&lt;hono checkout&gt; bun run bench --default-plan</code> · <code>bun run report</code> · <code>bun run bench --repo &lt;path-or-url&gt; --question "…"</code>
     Full request and response records are in <code>results/results.json</code>; corpus hashes are in <code>results/manifest.json</code>.
   </footer>
 </div>

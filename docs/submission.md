@@ -39,10 +39,16 @@ Recommended: post the main post, then reply with the live report:
 ```
 Behind it: a 101-file monorepo where one default reaches 11 call sites across 6 packages.
 
-Retrieval: 18% recall. Full context: 95%.
+Retrieval 18% recall, full context 95%. Where retrieval wins, that is published too.
 
-Ground truth, per-line citation checks, and the cases where retrieval wins: mg-mg-mg.github.io/scopeproof
+Run it on your own repo:
+bun run bench --repo <path> --question "..."
+
+mg-mg-mg.github.io/scopeproof
 ```
+
+(Reply is 277 weighted characters — fits. The `--repo` line is the judge-facing part: the same CLI
+runs the comparison on any repository, no answer key needed.)
 
 ## 3. Entry form — field by field
 
@@ -52,7 +58,7 @@ Ground truth, per-line citation checks, and the cases where retrieval wins: mg-m
 | Email | **MG fills** — use the address that should receive winner mail |
 | Country of residence | **MG selects** (Republic of Korea) |
 | Project name | `ScopeProof` |
-| Short description (≤500 chars) | `ScopeProof asks whether retrieval and full-repository context really answer change-impact questions. It runs the same model, question and budget twice — BM25 top-8 chunks vs one 863,188-token request over 385 files — then scores both against a ground truth re-resolved from the frozen commit on every run, verifying each quote at its cited line. On a 101-file monorepo, retrieval found 18% of the call sites one default breaks; full context found 95%. Retrieval's wins are published too.` |
+| Short description (≤500 chars) | `ScopeProof asks whether retrieval or full-repository context really answers change-impact questions. It runs the same model, question and budget twice — BM25 top-8 chunks vs one 863,188-token request over 385 files — then scores both against ground truth re-resolved from the frozen commit, checking every quote at its cited line. On a 101-file monorepo, retrieval found 18% of the call sites one default breaks; full context found 95%. The same CLI runs on any repository you point it at.` (489 chars) |
 | Public repo link | `https://github.com/mg-mg-mg/scopeproof` |
 | Link to your X post | paste the URL of the post after publishing |
 | 18+ / eligibility / rules checkbox | **MG checks** |
@@ -69,8 +75,13 @@ Ground truth, per-line citation checks, and the cases where retrieval wins: mg-m
 ## 5. What is already verified
 
 - Repository is public, `main` is pushed, Pages is live and renders the report.
+- `bun run bench --repo <path-or-url> --question "..."` was run end to end on `expressjs/express`
+  at `43fca52` (146 files): 11 verified full-context locations, 7 of them present in the retrieval
+  context (63.6%), full arm 26.5× the retrieval arm's input tokens. Evidence: `docs/repo-demo.json`,
+  section "Run it on your own repository" on the report page.
 - `bun run verify` — all 35 ground-truth anchors resolve against both frozen corpora (M1 carries 11 of them).
-- `bun test` — 36 tests pass.
+- `bun test` — 62 tests pass, including the integrity guard for the published benchmark
+  (28-request plan, 11-entry M1 key, all 28 stored records) and generic `--repo` loading.
 - 28 measured requests stored with raw responses, `usage`, latency and truncation flags. Scores were
   recomputed from those stored responses (`bun run rescore`) after the answer key was corrected;
   no model call was repeated and the corrected key is in the repository history.
@@ -81,5 +92,7 @@ Ground truth, per-line citation checks, and the cases where retrieval wins: mg-m
 ## 6. Known limits stated publicly
 
 Eight questions, one model, one retrieval configuration, one repository; BM25 with 800-token
-chunks; the controlled corpus is synthetic. These are in README §5, METHOD.md and the report's
+chunks; the controlled corpus is synthetic. Generic `--repo` mode has no answer key, so its
+"coverage" number is measured against the full-context arm's own verified answer, not against
+ground truth — the page and README say so. These are in README §6, METHOD.md §6 and the report's
 "Limits" section, so a judge sees them without digging.

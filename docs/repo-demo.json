@@ -1,0 +1,66 @@
+{
+  "generatedAt": "2026-12-18T02:42:02.614Z",
+  "repo": "expressjs/express",
+  "origin": "https://github.com/expressjs/express.git",
+  "head": "43fca52d28a422c8be48fd489cbd4f2d6152bab6",
+  "files": 146,
+  "chars": 697976,
+  "question": "Which code paths read the 'trust proxy' setting, and what would change if its default value were different?",
+  "model": "subq-savant-1.4",
+  "topK": 8,
+  "retrieval": {
+    "spans": 8,
+    "contextTokens": 6472,
+    "promptTokens": 9651,
+    "latencyMs": 45095,
+    "items": 7,
+    "quotesValid": 7,
+    "quotesInvalid": 0,
+    "parsed": true
+  },
+  "full": {
+    "promptTokens": 256118,
+    "latencyMs": 49116,
+    "items": 11,
+    "quotesValid": 11,
+    "quotesInvalid": 0,
+    "parsed": true
+  },
+  "coverage": {
+    "total": 11,
+    "covered": 7,
+    "ratio": 0.6364,
+    "unseen": [
+      {
+        "path": "lib/application.js",
+        "line": 99,
+        "quote": "  this.set('trust proxy', false);",
+        "why": "This is where the default 'trust proxy' value is established for every app."
+      },
+      {
+        "path": "lib/application.js",
+        "line": 111,
+        "quote": "    if (this.settings[trustProxyDefaultSymbol] === true",
+        "why": "Mounted apps check this marker before inheriting the parent's trust-proxy function."
+      },
+      {
+        "path": "lib/request.js",
+        "line": 301,
+        "quote": "  var trust = this.app.get('trust proxy fn');",
+        "why": "req.protocol reads the compiled trust function before honoring X-Forwarded-Proto."
+      },
+      {
+        "path": "lib/request.js",
+        "line": 303,
+        "quote": "  if (!trust(this.socket.remoteAddress, 0)) {",
+        "why": "Shows the trust function gating X-Forwarded-Proto handling in req.protocol."
+      }
+    ]
+  },
+  "agreement": {
+    "both": 5,
+    "retrievalOnly": 2,
+    "fullOnly": 5
+  },
+  "costRatio": 26.538
+}

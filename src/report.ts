@@ -178,6 +178,50 @@ function caseDetails(views: CaseView[]): string {
     .join('\n')
 }
 
+interface RepoDemo {
+  generatedAt: string
+  repo: string
+  origin: string | null
+  head: string | null
+  files: number
+  chars: number
+  question: string
+  retrieval: { spans: number; contextTokens: number; promptTokens: number; latencyMs: number; items: number; quotesValid: number; quotesInvalid: number }
+  full: { promptTokens: number; latencyMs: number; items: number; quotesValid: number; quotesInvalid: number }
+  coverage: { total: number; covered: number; ratio: number; unseen: { path: string; line: number; why: string }[] }
+  agreement: { both: number; retrievalOnly: number; fullOnly: number }
+  costRatio: number
+}
+
+/**
+ * The generic `--repo` demo, rendered from docs/repo-demo.json so that no number
+ * on the page is typed by hand. The file is produced by a real run; the section is
+ * omitted if the file is absent.
+ */
+function repoPanel(demo: RepoDemo | null): string {
+  if (!demo) return ''
+  const unseen = demo.coverage.unseen
+    .slice(0, 6)
+    .map((item) => `<li><code>${esc(item.path)}:${item.line}</code><span class="role">${esc(item.why.slice(0, 150))}</span></li>`)
+    .join('')
+  return `<section class="repo">
+    <h2>Run it on your own repository</h2>
+    <p class="lead">The published comparison needs an answer key written before the first request. Generic mode runs the same two arms on a tree it has never seen and reports what is still checkable without one: every quote at its cited line, and which verified locations in the full-context answer were absent from the retrieval context.</p>
+    <pre><code>bun run bench --repo &lt;path-or-url&gt; --question "&lt;your question&gt;"</code></pre>
+    <p class="lead">Measured example — <b>${esc(demo.repo)}</b> at <code>${esc((demo.head ?? '').slice(0, 7))}</code>, ${num(demo.files)} files, ${num(demo.chars)} characters:</p>
+    <table class="cmp">
+      <thead><tr><th scope="col">Arm</th><th scope="col">Prompt tokens</th><th scope="col">Wall time</th><th scope="col">Locations named</th><th scope="col">Quotes valid</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Full repository context</th><td>${num(demo.full.promptTokens)}</td><td>${(demo.full.latencyMs / 1000).toFixed(1)} s</td><td>${demo.full.items}</td><td>${demo.full.quotesValid}/${demo.full.quotesValid + demo.full.quotesInvalid}</td></tr>
+        <tr><th scope="row">BM25 retrieval · top-8</th><td>${num(demo.retrieval.promptTokens)}</td><td>${(demo.retrieval.latencyMs / 1000).toFixed(1)} s</td><td>${demo.retrieval.items}</td><td>${demo.retrieval.quotesValid}/${demo.retrieval.quotesValid + demo.retrieval.quotesInvalid}</td></tr>
+      </tbody>
+    </table>
+    <p class="caption">Question: “${esc(demo.question)}”. The full-context answer named ${demo.coverage.total} separately verified locations; the retrieval context contained ${demo.coverage.covered} of them (${pct(demo.coverage.ratio)}). Full context used ${demo.costRatio.toFixed(1)}× the retrieval arm's input tokens.</p>
+    <ul class="misslist">${unseen}</ul>
+    <p class="caption">This is not recall against ground truth: there is none for an arbitrary tree. It is the full-context arm's own answer, citation-checked, used as the reference set, so a location that arm missed is invisible here. <code>--gold &lt;file&gt;</code> scores both arms against a real key; <code>--dry-run</code> indexes the tree and prints the plan without calling the model.</p>
+  </section>`
+}
+
 function metricsTable(views: CaseView[]): string {
   const rows = views
     .map((v) => {
@@ -199,7 +243,7 @@ function metricsTable(views: CaseView[]): string {
   </table>`
 }
 
-export function render(manifest: Manifest, results: Results): string {
+export function render(manifest: Manifest, results: Results, demo: RepoDemo | null = null): string {
   const views = buildViews(results, manifest)
   const agg = aggregate(views)
   const generated = manifest.generatedAt.slice(0, 16).replace('T', ' ')
@@ -264,6 +308,9 @@ export function render(manifest: Manifest, results: Results): string {
   .tag { font-size:10.5px; text-transform:uppercase; letter-spacing:0.05em; color:var(--ink2); margin-left:6px; }
   .quote { font:12px ui-monospace, monospace; color:#22303c; background:#f7f8fa; padding:4px 6px; border-radius:4px; margin-top:4px; white-space:pre-wrap; }
   .why { color:var(--ink2); margin-top:3px; }
+  .repo { border-top:2px solid var(--ink); margin-top:44px; padding-top:16px; }
+  .repo pre { background:#fff; border:1px solid var(--line); border-radius:8px; padding:12px 14px; overflow-x:auto; }
+  .repo pre code { background:none; padding:0; font-size:12.5px; }
   .limits { border-top:2px solid var(--ink); margin-top:44px; padding-top:16px; }
   .limits li { margin-bottom:6px; color:var(--ink2); }
   footer { margin-top:40px; color:var(--ink2); font-size:12.5px; }
@@ -302,6 +349,8 @@ export function render(manifest: Manifest, results: Results): string {
   <p class="lead">Every claim in an answer is checked against the frozen corpus: the quoted text must exist at the cited line. Ground truth is stored as “the line that contains this exact string” and re-resolved on every run, so the answer key cannot drift from the code.</p>
   ${caseDetails(views)}
 
+  ${repoPanel(demo)}
+
   <section class="limits">
     <h2>Limits of this measurement</h2>
     <ul>
@@ -316,7 +365,7 @@ export function render(manifest: Manifest, results: Results): string {
   </section>
 
   <footer>
-    Reproduce: <code>bun run verify</code> · <code>HONO_DIR=&lt;hono checkout&gt; bun run bench --default-plan</code> · <code>bun run report</code>.
+    Reproduce: <code>bun run verify</code> · <code>HONO_DIR=&lt;hono checkout&gt; bun run bench --default-plan</code> · <code>bun run report</code> · <code>bun run bench --repo &lt;path-or-url&gt; --question "…"</code>
     Full request and response records are in <code>results/results.json</code>; corpus hashes are in <code>results/manifest.json</code>.
   </footer>
 </div>
@@ -328,9 +377,15 @@ export function render(manifest: Manifest, results: Results): string {
 function main(): void {
   const manifest = JSON.parse(readFileSync('results/manifest.json', 'utf8')) as Manifest
   const results = JSON.parse(readFileSync('results/results.json', 'utf8')) as Results
+  let demo: RepoDemo | null = null
+  try {
+    demo = JSON.parse(readFileSync('docs/repo-demo.json', 'utf8')) as RepoDemo
+  } catch {
+    demo = null
+  }
   const outDir = process.argv.includes('--out') ? (process.argv[process.argv.indexOf('--out') + 1] as string) : 'report'
   mkdirSync(outDir, { recursive: true })
-  const html = render(manifest, results)
+  const html = render(manifest, results, demo)
   writeFileSync(join(outDir, 'index.html'), html)
   console.log(`wrote ${join(outDir, 'index.html')} (${html.length.toLocaleString('en-US')} bytes)`)
 }

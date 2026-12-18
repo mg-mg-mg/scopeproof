@@ -67,7 +67,30 @@ depends on our judgement of what "should" break.
   The multi-file cases are already run twice; both repeats are in `results/results.json` — on M1
   the full arm scored 11/11 and 10/11, and the retrieval arm 2/11 twice.
 
-## 5. Publication rules followed
+## 6. Generic mode (`--repo`): what it measures, and what it refuses to claim
+
+The eight published cases are frozen on purpose. Generic mode is the opposite: it reads whatever
+tree the reader points at, records what it read (commit, file count, characters, caps hit) and
+writes to its own directory. It changes nothing in `fixtures/cases.json`, `results/` or `report/`.
+
+- **What is checked without an answer key.** (a) Citation validity: every quote must occur at the
+  cited line, with the same six-line window and ±2 line tolerance as the published scoring.
+  (b) Coverage: the set of reference locations is the full-context arm's own answer, filtered to
+  items whose quotes verify in the source; the retrieval arm's context either contained each of
+  those locations or did not. (c) Cost: measured `usage.prompt_tokens`, wall time and their ratio.
+- **What that coverage is not.** It is not recall. A location the full-context arm missed is
+  invisible, and the model's own reading of "which locations matter" is the reference. The console
+  output, `summary.md` and the report all say so next to the number. `--gold` replaces the reference
+  set with a real key and scores both arms with `src/score.ts`.
+- **Why caps are reported, not silent.** A tree larger than `--max-chars` or `--max-files` is cut
+  in path order. The artefact records `truncated` and how many files each cap dropped, so a reader
+  can tell a whole-repository result from a prefix of one.
+- **Integrity guard.** `test/benchmark.test.ts` re-asserts the published plan (28 requests), the
+  11-entry M1 answer key, the presence of raw responses and usage for all 28 records, and the
+  headline numbers the documentation cites. A feature that disturbed the benchmark fails the test
+  suite before it can be published.
+
+## 7. Publication rules followed
 
 - The hono source is read from a local checkout of the public MIT-licensed repository; it is not
   redistributed. Only derived line numbers and short quoted snippets appear in results.

@@ -68,13 +68,15 @@ scopeproof/
 ├── src/corpus.ts     frozen corpus loading + serialisation with original line numbers
 ├── src/retrieve.ts   BM25 (800-token chunks, 100-token overlap) — the comparison arm
 ├── src/run.ts        bench CLI: identical prompts except the context, records raw responses
+├── src/repo.ts       generic --repo loading: local tree or fresh clone, caps recorded
+├── src/compare.ts    generic --repo mode: two arms on any repository, no stored answer key
 ├── src/score.ts      ground-truth resolution, answer parsing/repair, recall/precision/citation checks
 ├── src/report.ts     static HTML report from results.json + manifest.json
 ├── src/verify.ts     resolves every ground-truth anchor against the frozen corpus
 ├── fixtures/         controlled corpus (generated, locked by sha256) + cases.json
 ├── results/          manifest.json, results.json (raw model output + usage + scores)
 ├── report/           index.html
-└── test/             offline tests for the answer key, citation check, parser, retriever
+└── test/             offline tests for the answer key, citation check, parser, retriever, generic mode
 ```
 
 ### Two corpora, because "who breaks?" has two kinds of answer
@@ -130,9 +132,10 @@ line number can be checked mechanically.
 ```sh
 bun install
 bun run verify                     # resolves all gold anchors against both corpora
-bun test                           # offline: answer key, citation check, parser, BM25
+bun test                           # offline: answer key, citation check, parser, BM25, generic mode
 HONO_DIR=/path/to/hono bun run bench --default-plan   # 28 requests
 bun run report                     # writes report/index.html
+bun run bench --repo <path-or-url> --question "…"       # any tree, no answer key needed
 ```
 
 - `HONO_DIR` must be a clone of `honojs/hono` at `aa9467bcdbb4fc82e2b94c12d6d7cf2692c432d6`
@@ -152,7 +155,61 @@ Savant settings used for every published number:
 
 ---
 
-## 4. How Savant's long context was used
+## 4. Run it on your own repository
+
+The eight cases above need an answer key written before the first request. A judge does not
+have one, so the same CLI also runs the two arms on any tree, with no key:
+
+```sh
+bun run bench --repo <path-or-url> --question "<your question>"          # both arms
+bun run bench --repo <path-or-url> --question "<your question>" --dry-run # index only, no API call
+bun run bench --repo <path-or-url> --question "<your question>" --gold my-key.json
+```
+
+- `--repo` takes a local checkout or a git URL (`https://`, `ssh`, `git@`); a URL is shallow-cloned
+  once into `.cache/repos/` and pinned by the commit it resolved to. `--ref` fetches a specific
+  commit or branch, `--refresh` re-clones.
+- Files are read by extension (default `ts,tsx,js,jsx,mjs,cjs,md`), skipping `.git`,
+  `node_modules`, build output and vendored trees. `--max-files` (1200) and `--max-chars`
+  (2,400,000) cap the read; the character cap matches the largest request measured here
+  (hono, 385 files, 863,188 prompt tokens), so the default cannot ask for more context than the
+  benchmark already proved the model accepts. When a cap drops files the artefact and the console
+  output say so, because a truncated tree is a prefix, not the repository.
+- With no answer key, three things are still checked mechanically: every quote is looked up at
+  the cited line in the actual file; the separately verified `file:line` locations of the
+  full-context answer are compared against the retrieval context, so locations the retriever
+  never saw are listed; and measured prompt tokens, wall time and their ratio are recorded.
+- `--gold` takes `[{"path","contains","role"}]` — the same anchor format as
+  `fixtures/cases.json` — and then both arms are scored with the same code as the published cases.
+- Artefacts go to `out/<repo>-<commit>/results.json` and `summary.md`; the raw responses are
+  kept, so a finding can be re-checked without calling the model again.
+
+Measured example, run for this submission (the numbers are in
+[`docs/repo-demo.json`](docs/repo-demo.json) and on the report page):
+
+| `expressjs/express` @ `43fca52`, 146 files, 698k chars | Full context | BM25 top-8 |
+|---|---:|---:|
+| prompt tokens | 256,118 | 9,651 |
+| wall time | 49.1 s | 45.1 s |
+| locations named / quotes valid | 11 / 11 | 7 / 7 |
+| verified full-context locations present in this arm's context | — | **7 of 11 (63.6%)** |
+
+Question: *“Which code paths read the `trust proxy` setting, and what would change if its default
+value were different?”* Retrieval answered fluently and every quote it gave was real — but its
+context never contained the line that sets the default (`lib/application.js:99`), the
+inheritance marker (`lib/application.js:111`), or `req.protocol`'s read of the compiled trust
+function (`lib/request.js:301`). This is **not recall against ground truth**: there is none for
+an arbitrary tree, so the full-context arm's own verified answer is the reference set, and a
+location that arm missed is invisible. That limitation is printed with every generic run.
+
+**The published benchmark is untouched by this mode.** It reads its own tree, writes to its own
+directory, never edits `fixtures/cases.json`, `results/` or `report/`, and `test/benchmark.test.ts`
+asserts the 28-request plan, the 11-entry M1 answer key and all 28 stored records on every
+`bun test`.
+
+---
+
+## 5. How Savant's long context was used
 
 - One request per question, containing the entire corpus. No chunking, no retrieval, no
   map-reduce, no tool calls, no conversation history.
@@ -166,7 +223,7 @@ Savant settings used for every published number:
 
 ---
 
-## 5. Findings and limitations
+## 6. Findings and limitations
 
 **Findings**
 
@@ -199,7 +256,7 @@ Savant settings used for every published number:
 
 ---
 
-## 6. Repository notes
+## 7. Repository notes
 
 - The hono source is **not redistributed** here. It is read from a local checkout of the public
   MIT-licensed repository at a pinned commit; only derived line numbers and quoted snippets

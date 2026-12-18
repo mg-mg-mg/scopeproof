@@ -210,7 +210,7 @@ function parseArgs(argv: string[]): { arms: ArmChoice; caseIds: string; repeat: 
   }
 }
 
-function defaultSpecs(cases: CaseDef[]): RunSpec[] {
+export function defaultSpecs(cases: CaseDef[]): RunSpec[] {
   const base = plan(cases, 'both', 'all', 1, DEFAULT_TOP_K)
   const stability = plan(cases.filter((c) => c.corpus === 'controlled' && c.kind === 'multi'), 'both', 'M1,M2,M3,M4', 2, DEFAULT_TOP_K).filter((s) => s.repeat > 1)
   const sensitivity = plan(cases.filter((c) => c.corpus === 'controlled' && c.kind === 'multi'), 'retrieval', 'M1,M2,M3,M4', 1, 20)
@@ -262,7 +262,15 @@ function means(list: RunRecord[]): number {
 }
 
 async function main(): Promise<void> {
-  const options = parseArgs(process.argv.slice(2))
+  const argv = process.argv.slice(2)
+  // Generic mode is a separate entry: it reads an arbitrary tree, writes its own
+  // artefacts and never touches the frozen corpora, the answer key or results/.
+  if (argv.includes('--repo')) {
+    const { runRepoCli } = await import('./compare.ts')
+    await runRepoCli(argv)
+    return
+  }
+  const options = parseArgs(argv)
   const casesRaw = JSON.parse(readFileSync('fixtures/cases.json', 'utf8')) as { cases: CaseDef[] }
   const cases = casesRaw.cases
 

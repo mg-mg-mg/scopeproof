@@ -65,9 +65,9 @@ The four axes are equally weighted in the published rules; the tie-break is use 
 
 | Axis | Where it is proven | Artefact |
 |---|---|---|
-| Use of long context | 863,188 measured prompt tokens in a single request over 385 files; no chunking, no retrieval; both arms identical otherwise | `results/manifest.json`, `results/results.json`, README §4, report KPI row |
-| Technical execution | frozen corpora (commit pin + sha256 lock), ground truth re-resolved every run, citation verification, 36 offline tests, deterministic report build | `src/*.ts`, `test/score.test.ts`, `fixtures/controlled.lock.json` |
-| Usefulness | the question it answers (change impact), the missing-call-site list with `file:line`, and the honest statement of when retrieval is the right tool | report "Missing evidence", README §1 |
+| Use of long context | 863,188 measured prompt tokens in a single request over 385 files; no chunking, no retrieval; both arms identical otherwise | `results/manifest.json`, `results/results.json`, README §5, report KPI row |
+| Technical execution | frozen corpora (commit pin + sha256 lock), ground truth re-resolved every run, citation verification, 62 offline tests, deterministic report build | `src/*.ts`, `test/*.test.ts`, `fixtures/controlled.lock.json` |
+| Usefulness | the question it answers (change impact), the missing-call-site list with `file:line`, the honest statement of when retrieval is the right tool, and a generic `--repo` mode a judge can point at their own tree with their own question | report "Missing evidence" and "Run it on your own repository", README §1 and §4 |
 | Originality | the contest's own tie-break axis turned into a measuring instrument, including published cases where retrieval wins | report "Recall against ground truth" (M4 top-20, D1/D2 ties) |
 
 ## 5. Definition of done used for this release
@@ -78,6 +78,7 @@ The four axes are equally weighted in the published rules; the tie-break is use 
 - [x] Citation validity checked line by line
 - [x] Offline tests green (`bun test`)
 - [x] Static report reproducible without network (`bun run report`)
+- [x] Generic `--repo <path-or-url>` mode with a measured example and documented limits (`src/repo.ts`, `src/compare.ts`, `docs/repo-demo.json`)
 - [x] X post copy prepared with repo link, demo and the two required hashtags (`docs/submission.md`)
 - [ ] X post published (owner action)
 - [ ] Entry form submitted with the same links (owner action)
