@@ -302,7 +302,7 @@
 
   <section class="limits">
     <h2>Corrections published after measurement</h2>
-    <p class="lead">The answer key and one scoring rule were corrected after responses were recorded. Nothing below was hidden by re-running the model: every score was recomputed from the stored responses with <code>bun run rescore</code>.</p>
+    <p class="lead">The answer key and two scoring rules were corrected after responses were recorded. Nothing below was hidden by re-running the model: every score was recomputed from the stored responses with <code>bun run rescore</code>.</p>
     <ul>
       <li><b>M1 answer key, 8 → 11 → 12 locations.</b> The first key listed 8 of the places the default reaches. An internal audit found three more and it became 11 (full context 93.8% → 95.5%, retrieval top-8 25.0% → 18.2%). A second independent audit found the wrapper's pass-through call (<code>withRetry.ts:42</code>), which then became 12 (full context 87.5%, retrieval top-8 25.0%, top-20 33.3%). The larger key is harder for both arms, and it flatters retrieval relative to full context.</li>
       <li><b>M4 answer key, 3 → 5 locations.</b> The same audit showed the key listed the literal registry lookup but not the caller that names the retry stage as data or the dynamic lookup that serves it. Both are now anchored (full context 80.0%, retrieval top-8 60.0%, top-20 80.0%).</li>
