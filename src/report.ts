@@ -9,6 +9,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { spanCovers } from './compare.ts'
+import { matchAnswers } from './score.ts'
 import type { CaseDef, CaseScore, GoldResolution, Manifest, Results, RunRecord, SummaryRow } from './types.ts'
 
 const pct = (value: number): string => `${(value * 100).toFixed(1)}%`
@@ -68,7 +69,7 @@ function comparisonTable(views: CaseView[]): string {
       const tie = Math.abs(f.recall - r.recall) < 1e-9
       const kCell = k ? `<td class="k20">${pct(k.recall)}</td>` : '<td class="k20 muted">—</td>'
       return `<tr>
-        <th scope="row"><span class="cid">${esc(view.def.id)}</span> <span class="kind">${esc(view.def.kind)}</span><div class="q">${esc(view.def.question)}</div></th>
+        <th scope="row"><span class="cid">${esc(view.def.id)}</span> <span class="kind">${esc(view.def.kind)}</span><div class="q">${esc(view.def.question)}</div>${view.def.id === 'M1' ? '<div class="q"><b>12 selected policy-flow checkpoints</b>, not an exhaustive call graph</div>' : ''}</th>
         <td class="${tie || fWin ? 'win' : ''}">${pct(f.recall)}<span class="sub">${num(f.promptTokens)} tok · ${(f.latencyMs / 1000).toFixed(1)}s</span></td>
         <td class="${tie || rWin ? 'win' : ''}">${pct(r.recall)}<span class="sub">${num(r.promptTokens)} tok · ${(r.latencyMs / 1000).toFixed(1)}s</span></td>
         ${kCell}
@@ -165,12 +166,16 @@ function caseDetails(views: CaseView[]): string {
         }
         return `<ul class="items">${lines.join('')}</ul>`
       }
+      const matchedFor = (run: RunRecord | undefined): Set<number> => {
+        if (!run?.parsed) return new Set()
+        return matchAnswers(view.gold, [...run.parsed.affected, ...run.parsed.citations]).matchedGold
+      }
+      const fullMatched = matchedFor(fullRun)
+      const retMatched = matchedFor(retRun)
       const goldList = view.gold
-        .map((g) => {
-          const found = (run: RunRecord): boolean =>
-            (run.parsed?.affected ?? []).concat(run.parsed?.citations ?? []).some((i) => i.path === g.path && Math.abs(i.line - g.line) <= 2)
-          const mark = (run: RunRecord): string => (found(run) ? '✔' : '✘')
-          return `<tr><td><code>${esc(g.path)}:${g.line}</code></td><td class="role">${esc(g.role || goldSet.get(`${g.path}:${g.line}`) || '')}</td><td class="c">${mark(fullRun)}</td><td class="c">${mark(retRun)}</td></tr>`
+        .map((g, index) => {
+          const mark = (matched: Set<number>): string => (matched.has(index) ? '✔' : '✘')
+          return `<tr><td><code>${esc(g.path)}:${g.line}</code></td><td class="role">${esc(g.role || goldSet.get(`${g.path}:${g.line}`) || '')}</td><td class="c">${mark(fullMatched)}</td><td class="c">${mark(retMatched)}</td></tr>`
         })
         .join('')
       return `<details class="case">
@@ -263,6 +268,12 @@ export function render(manifest: Manifest, results: Results, demo: RepoDemo | nu
     { valid: 0, total: 0 },
   )
   const citationLine = `${citationTotals.valid} of ${citationTotals.total} quotes`
+  const firstInvalid = results.records.flatMap((record) => record.score?.invalidCitations ?? [])[0]
+  const citationFailure = citationTotals.total === citationTotals.valid
+    ? ''
+    : firstInvalid
+      ? `; the failures are listed in the case records (first: ${firstInvalid.path}:${firstInvalid.line}, ${firstInvalid.reason})`
+      : ''
   const fullHonoTokens = Math.max(...views.filter((v) => v.def.corpus === 'hono').map((v) => v.full?.promptTokens ?? 0))
   const retrievalHonoTokens = Math.min(...views.filter((v) => v.def.corpus === 'hono').map((v) => v.retrieval?.promptTokens ?? 0))
 
@@ -374,14 +385,15 @@ export function render(manifest: Manifest, results: Results, demo: RepoDemo | nu
       <li><b>M1 answer key, 8 → 11 → 12 locations.</b> The first key listed 8 of the places the default reaches. An internal audit found three more and it became 11 (full context 93.8% → 95.5%, retrieval top-8 25.0% → 18.2%). A second independent audit found the wrapper's pass-through call (<code>withRetry.ts:42</code>), which then became 12 (full context 87.5%, retrieval top-8 25.0%, top-20 33.3%). The larger key is harder for both arms, and it flatters retrieval relative to full context.</li>
       <li><b>M4 answer key, 3 → 5 locations.</b> The same audit showed the key listed the literal registry lookup but not the caller that names the retry stage as data or the dynamic lookup that serves it. Both are now anchored (full context 80.0%, retrieval top-8 60.0%, top-20 80.0%).</li>
       <li><b>M3 anchor.</b> The plugin test anchor now points at the assertion that fails first when the budget is 0 (the stage reports <code>skipped</code>), not at the budget text checked afterwards. Recall is unchanged because both lines fall within the ±2 tolerance.</li>
-      <li><b>Citation window, widened after the first pass.</b> A quote first verified only from the cited line through three lines after it; it now verifies from two lines before the cited line through three lines after. One published citation depends on that window: M1 retrieval repeat 1 cites <code>docs/caching.md:5</code> for text that is on line 4. The rule is applied to the stored responses, not to new ones; currently ${citationLine} validate, and the one failure is an H1 quote too short to check.</li>
+      <li><b>Scoring rules tightened after an audit.</b> A ground-truth line can now be matched by at most one answer location (maximum one-to-one matching), and the "a quote that contains the cited line also counts" exception was removed. Recall is unchanged for all 28 stored responses; precision fell in ten records because a citation between two anchors no longer earns both, and evidence completeness fell for M1 (a required file was added) and M4's top-20. Both rules were applied to the stored responses, not to new ones.</li>
+      <li><b>Citation window, widened after the first pass.</b> A quote first verified only from the cited line through three lines after it; it now verifies from two lines before the cited line through three lines after. One published citation depends on that window: M1 retrieval repeat 1 cites <code>docs/caching.md:5</code> for text that is on line 4. The rule is applied to the stored responses, not to new ones; currently ${citationLine} validate${citationFailure}.</li>
     </ul>
     <h2>Limits of this measurement</h2>
     <ul>
       <li>Eight questions, one model, one temperature, one retrieval configuration. This is a demonstration of a method, not a survey of RAG.</li>
       <li>Retrieval is BM25 with ${manifest.retrieval.chunkTokens}-token chunks, ${manifest.retrieval.overlapTokens}-token overlap and top-8, plus one top-20 sensitivity run for each of the four controlled multi-file cases; a stronger retriever (hybrid, reranked, graph-aware) would narrow the gap and is the honest next experiment.</li>
       <li>H1's key is eight selected checkpoints along the trace (decode, join, directory fallback, MIME, precompressed encoding, three helpers), not every line that participates in serving a file; the question asks for every participating line, so ${h1Retrieval} and ${h1Full} measure those checkpoints.</li>
-      <li>Line matching uses ±2 lines. Exact-line matching, from the same stored answers: M1 full 70.8% (87.5% tolerant), M3 retrieval top-8 70.0% (90.0%), M4 top-20 60.0% (80.0%), H2 retrieval 75.0% (100.0%); the other cases are unchanged. Exact matching narrows M1's lead, turns the H2 and M4 top-20 ties into full-context wins, and produces no retrieval win.</li>
+      <li>Line matching uses ±2 lines. Exact-line matching, computed from the same stored answers, lowers M1's full-context recall, lowers M3's top-8 retrieval recall and turns the H2 and M4 top-20 ties into full-context wins; it never produces a retrieval win. README §6 prints the exact-line table for this release.</li>
       <li>The controlled corpus is synthetic and its answer key is known by construction. It is a text fixture, not a runnable app: <code>packages/plugins/src/authPlugin.ts</code> imports a file the generator never wrote, so M4's registry paths are static wiring. The real-repository cases use a pinned public commit and count only the non-test modules that reference the symbol. M1 counts twelve selected policy-flow checkpoints (resolver merge, direct call sites and pass-throughs, defensive fallbacks, alias readers, the plugin's status decision); the declaration is D1's answer and indirect callers such as orders.ts:10 or payments.ts:11 are outside the key, so M1's figures are recall against those twelve.</li>
       <li>Two M1 entries are defensive paths that the current resolver makes unreachable at runtime; the metric is static reachability, not what executes today.</li>
       <li>A location counts as an answer whether the model put it in <code>affected</code> or in <code>citations</code>: both are checked against ground truth and against the source. Only the strict <code>affected</code> field would under-count answers that name a location once as evidence.</li>

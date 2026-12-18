@@ -187,6 +187,50 @@ export function checkCitation(sources: Source[], item: AnswerItem): CitationChec
   return { valid: false, reason: 'quote does not appear at the cited line' }
 }
 
+/**
+ * Maximum one-to-one matching between answer locations and anchors.
+ *
+ * A location can satisfy at most one anchor, and an anchor at most one location, so a
+ * citation that happens to sit between two anchors cannot earn both. The assignment is
+ * maximum-cardinality and deterministic: candidate lists put exact line matches first and
+ * items with fewer candidates are assigned first.
+ */
+export function matchAnswers(gold: GoldResolution[], items: AnswerItem[]): { matchedGold: Set<number>; matchedAnswers: number } {
+  const unique = dedupe([...items].sort((a, b) => (a.path === b.path ? a.line - b.line : a.path < b.path ? -1 : 1)))
+  const candidates = unique.map((item) => {
+    const exact: number[] = []
+    const near: number[] = []
+    for (let i = 0; i < gold.length; i++) {
+      const expected = gold[i] as GoldResolution
+      if (item.path !== expected.path) continue
+      if (item.line === expected.line) exact.push(i)
+      else if (Math.abs(item.line - expected.line) <= LINE_TOLERANCE) near.push(i)
+    }
+    return [...exact, ...near]
+  })
+  const order = candidates
+    .map((list, index) => ({ index, size: list.length }))
+    .filter((entry) => entry.size > 0)
+    .sort((a, b) => a.size - b.size || a.index - b.index)
+    .map((entry) => entry.index)
+
+  const goldToItem = new Map<number, number>()
+  const assign = (itemIndex: number, seen: Set<number>): boolean => {
+    for (const anchor of candidates[itemIndex] ?? []) {
+      if (seen.has(anchor)) continue
+      seen.add(anchor)
+      const owner = goldToItem.get(anchor)
+      if (owner === undefined || assign(owner, seen)) {
+        goldToItem.set(anchor, itemIndex)
+        return true
+      }
+    }
+    return false
+  }
+  for (const itemIndex of order) assign(itemIndex, new Set())
+  return { matchedGold: new Set(goldToItem.keys()), matchedAnswers: goldToItem.size }
+}
+
 export function score(
   sources: Source[],
   gold: GoldResolution[],
@@ -195,24 +239,13 @@ export function score(
 ): CaseScore {
   // A model may put the answer location in `affected` or in `citations`; both are
   // answers to "where is it", so both count, and both are citation-checked.
-  const affected = dedupe([...(answer?.affected ?? []), ...(answer?.citations ?? [])])
+  const supplied = [...(answer?.affected ?? []), ...(answer?.citations ?? [])]
+  const affected = dedupe(supplied)
   const citations: AnswerItem[] = []
 
-  // One-to-one: one answer location can satisfy at most one anchor, so a quote that
-  // spans two neighbouring ground-truth lines cannot earn both.
-  const matchedGold = new Set<number>()
-  let matchedAnswered = 0
-  for (const item of affected) {
-    for (let i = 0; i < gold.length; i++) {
-      if (matchedGold.has(i)) continue
-      const expected = gold[i] as GoldResolution
-      if (item.path === expected.path && Math.abs(item.line - expected.line) <= LINE_TOLERANCE) {
-        matchedGold.add(i)
-        matchedAnswered++
-        break
-      }
-    }
-  }
+  const matching = matchAnswers(gold, affected)
+  const matchedGold = matching.matchedGold
+  const matchedAnswered = matching.matchedAnswers
 
   const goldPaths = new Set(gold.map((g) => g.path))
   const answeredPaths = new Set(affected.map((item) => item.path))
@@ -222,12 +255,14 @@ export function score(
 
   let citationsValid = 0
   const invalidCitations: CaseScore['invalidCitations'] = []
-  for (const item of [...affected, ...citations]) {
+  // Every supplied quote is checked, including a duplicate location with a second,
+  // invented quote: deduplicating first would hide it.
+  for (const item of [...supplied, ...citations]) {
     const check = checkCitation(sources, item)
     if (check.valid) citationsValid++
     else invalidCitations.push({ path: item.path, line: item.line, quote: item.quote, reason: check.reason })
   }
-  const citationsCount = affected.length + citations.length
+  const citationsCount = supplied.length + citations.length
 
   const required = requiredPaths.length > 0 ? requiredPaths : [...goldPaths]
   const evidenceComplete =

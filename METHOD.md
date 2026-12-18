@@ -29,7 +29,9 @@ spread over seven packages and the corpus padded with realistic unrelated packag
 limit, telemetry, storage, mail). The measured effect: the controlled corpus is 101 chunks, and
 top-8 selects 7.9% of them (3.3–6.5% of source characters across the six controlled questions;
 5.6% for M1). Retrieval is
-measured, not handicapped: it still wins the direct questions and the top-20 runs.
+measured, not handicapped: it ties full context on both direct questions and on three of the four
+top-20 comparisons, and it needs 17× less input on the controlled corpus. It does not win any
+comparison on recall.
 
 ## 3. Why some questions are scored against "symbol reference sets"
 
@@ -46,14 +48,16 @@ depends on our judgement of what "should" break.
 ## 3.5 Rules that were fixed in code, and one correction
 
 - **What counts as an answer.** A `file:line` counts whether the model put it in `affected` or in
-  `citations`. Both fields are checked against ground truth and against the source; scoring only
-  `affected` would penalise a model that names a call site once as evidence. The rule is stated in
-  README §2 and in the report's limits.
-- **When a quote verifies.** The quoted text must appear from two lines before the cited line to
-  three lines after it, or when the quote itself contains the cited line. Statements wrap and
-  models cite a statement's first line; matching a call site uses the same ±2 tolerance on its
-  line number.
-- **Correction (two rounds).** The first version of the M1 answer key listed 8 of the places the
+  `citations`. Both fields are checked against ground truth and against the source. Matching is
+  one-to-one and maximum-cardinality, so a citation between two anchors earns one match, and every
+  supplied quote is checked even when two share a location.
+- **When a quote verifies.** The quoted text, at least four characters long after whitespace
+  normalisation, must appear from two lines before the cited line to three lines after it. Nothing
+  else counts. Matching a call site uses a ±2 tolerance on its line number.
+- **Corrections (three rounds).** The third, after another audit, tightened matching to one-to-one
+  maximum cardinality and removed the containment exception: recall is unchanged, precision in ten
+  records is lower (7–80%), and M1/M4 evidence completeness changed when required files were added.
+- **Correction (answer key, two rounds).** The first version of the M1 answer key listed 8 of the places the
   retry default reaches; an internal audit raised it to 11 (retrieval 25.0% against the corrected
   18.2%; full context 93.8% against 95.5%). A second, independent audit found the wrapper's
   pass-through call (`withRetry.ts:42`), raising the key to 12: retrieval 25.0%, full context 87.5%.
@@ -83,9 +87,10 @@ depends on our judgement of what "should" break.
 - A hybrid or reranked retriever closing the M1 gap would show the failure is about retrieval
   strength, not about chunking as such.
 - A second repository would show whether the alias/registry pattern is representative.
-- Repeated runs at higher temperature would show how much of the difference is sampling noise.
-  The multi-file cases are already run twice; both repeats are in `results/results.json` — on M1
-  the full arm scored 11/12 and 10/12, and the retrieval arm 3/12 twice.
+- More repeated samples would show how much of the difference is sampling noise. Temperature is
+  fixed at 1 (Savant's only value), so repeats vary only by sampling. The four controlled
+  multi-file cases are already run twice; both repeats are in `results/results.json` — on M1 the
+  full arm scored 11/12 and 10/12, and the retrieval arm 3/12 twice. H1 and H2 ran once per arm.
 
 ## 6. Generic mode (`--repo`): what it measures, and what it refuses to claim
 

@@ -337,6 +337,14 @@ export function assertSafeOut(out: string, repoRoots: string[], projectRoot: str
   if (self !== null && !self.isDirectory()) {
     throw new Error(`--out must be a directory or a new path, not an existing ${self.isSymbolicLink() ? 'symlink' : 'file'}`)
   }
+  if (self !== null && self.isDirectory()) {
+    // An existing destination must be writable now, not after the paid requests.
+    try {
+      accessSync(abs, constants.W_OK)
+    } catch {
+      throw new Error(`--out ${abs} is not writable`)
+    }
+  }
   if (self === null) {
     // The nearest existing ancestor must be a directory, otherwise the directory can
     // never be created — and that would only surface after the paid requests.
@@ -570,12 +578,15 @@ export async function compareRepo(options: RepoOptions): Promise<RepoComparison>
   if (!options.dryRun) {
     mkdirSync(outDir, { recursive: true })
     const probe = join(outDir, `.scopeproof-probe-${process.pid}`)
+    let created = false
     try {
       writeFileSync(probe, 'ok', { flag: 'wx' })
+      created = true
     } catch (error) {
       throw new Error(`--out ${outDir} is not writable: ${(error as Error).message}`)
     } finally {
-      rmSync(probe, { force: true })
+      // Remove only the file this call created; never a file that was already there.
+      if (created) rmSync(probe, { force: true })
     }
   }
 
