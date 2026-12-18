@@ -271,7 +271,7 @@ asserts the 28-request plan, the 11-entry M1 answer key and all 28 stored record
     wrapper's pass-through call, raising it to 12 (retrieval 25.0%, full context 87.5%).
   - M4: the second audit found two links the key had skipped — the caller that names the retry
     stage as data and the dynamic lookup that serves it — so the key went from 3 to 5 locations
-    (retrieval 50.0%, full context 80.0%).
+    (retrieval 60.0%, full context 80.0%, top-20 80.0%).
   - M3: the plugin-test anchor now points at the assertion that fails first when the budget is 0;
     recall is unchanged because both lines fall inside the ±2 tolerance.
   - The citation window was widened from ±1 to −2/+3 lines after the first pass. Re-checking the

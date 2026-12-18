@@ -57,7 +57,7 @@ depends on our judgement of what "should" break.
   pass-through call (`withRetry.ts:42`), raising the key to 12: retrieval 25.0%, full context 87.5%.
   The same audit showed the M4 key listed the literal registry lookup but not the caller that names
   the retry stage as data or the dynamic lookup that serves it; the key went from 3 to 5 locations
-  (retrieval 50.0%, full context 80.0%). The M3 plugin anchor was moved to the assertion that fails
+  (retrieval 60.0%, full context 80.0%). The M3 plugin anchor was moved to the assertion that fails
   first when the budget is 0; recall did not change because both lines fall inside the ±2 tolerance.
   Every score was recomputed from the stored responses with `bun run rescore`; no model call was
   repeated. Both rounds are in the repository history and on the report page.
