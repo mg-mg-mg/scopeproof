@@ -78,7 +78,7 @@ function comparisonTable(views: CaseView[]): string {
     })
     .join('\n')
 
-  return `<table class="cmp">
+  return `<div class="table-wrap"><table class="cmp">
     <thead>
       <tr>
         <th scope="col">Case</th>
@@ -89,7 +89,7 @@ function comparisonTable(views: CaseView[]): string {
       </tr>
     </thead>
     <tbody>${rows}</tbody>
-  </table>
+  </table></div>
   <p class="caption">Cell = mean ground-truth recall over repeats. “tok” is measured <code>usage.prompt_tokens</code>; seconds are measured wall time per request.</p>`
 }
 
@@ -181,7 +181,7 @@ function caseDetails(views: CaseView[]): string {
       return `<details class="case">
         <summary><span class="cid">${esc(view.def.id)}</span> ${esc(view.def.question)}</summary>
         <div class="meta">corpus ${esc(view.def.corpus)} · ${view.def.gold.length} ground-truth lines · full run ${num(fullRun.attempt.usage?.prompt_tokens ?? 0)} prompt tokens · retrieval run ${num(retRun.attempt.usage?.prompt_tokens ?? 0)} prompt tokens${(view.full?.unparsed ?? 0) + (view.retrieval?.unparsed ?? 0) > 0 ? ` · ${(view.full?.unparsed ?? 0) + (view.retrieval?.unparsed ?? 0)} unparsed run(s) counted as zero recall` : ''}</div>
-        <table class="gold"><thead><tr><th>Ground truth</th><th>Role</th><th>Full</th><th>Retrieval</th></tr></thead><tbody>${goldList}</tbody></table>
+        <div class="table-wrap"><table class="gold"><thead><tr><th>Ground truth</th><th>Role</th><th>Full</th><th>Retrieval</th></tr></thead><tbody>${goldList}</tbody></table></div>
         <div class="answers">
           <div><h4>Full context answer</h4><p class="ans">${esc(fullRun.parsed?.answer ?? '')}</p>${itemsFor(fullRun)}</div>
           <div><h4>Retrieval answer</h4><p class="ans">${esc(retRun.parsed?.answer ?? '')}</p>${itemsFor(retRun)}</div>
@@ -222,13 +222,13 @@ function repoPanel(demo: RepoDemo | null): string {
     <p class="lead">The published comparison needs an answer key written before the first request. Generic mode runs the same two arms on a tree it has never seen and reports what is still checkable without one: every quote at its cited line, and which verified locations in the full-context answer were absent from the retrieval context.</p>
     <pre><code>bun run bench --repo &lt;path-or-url&gt; --question "&lt;your question&gt;"</code></pre>
     <p class="lead">Measured example — <b>${esc(demo.repo)}</b> at <code>${esc((demo.head ?? '').slice(0, 7))}</code>, ${num(demo.files)} files, ${num(demo.chars)} characters:</p>
-    <table class="cmp">
+    <div class="table-wrap"><table class="cmp">
       <thead><tr><th scope="col">Arm</th><th scope="col">Prompt tokens</th><th scope="col">Wall time</th><th scope="col">Locations named</th><th scope="col">Quotes valid</th></tr></thead>
       <tbody>
         <tr><th scope="row">Full repository context</th><td>${num(demo.full.promptTokens)}</td><td>${(demo.full.latencyMs / 1000).toFixed(1)} s</td><td>${demo.full.items}</td><td>${demo.full.quotesValid}/${demo.full.quotesValid + demo.full.quotesInvalid}</td></tr>
         <tr><th scope="row">BM25 retrieval · top-8</th><td>${num(demo.retrieval.promptTokens)}</td><td>${(demo.retrieval.latencyMs / 1000).toFixed(1)} s</td><td>${demo.retrieval.items}</td><td>${demo.retrieval.quotesValid}/${demo.retrieval.quotesValid + demo.retrieval.quotesInvalid}</td></tr>
       </tbody>
-    </table>
+    </table></div>
     <p class="caption">Question: “${esc(demo.question)}”. The full-context answer named ${demo.coverage.total} separately verified locations; the retrieval context contained ${demo.coverage.covered} of them (${pct(demo.coverage.ratio)}). Full context used ${demo.costRatio.toFixed(1)}× the retrieval arm's input tokens.</p>
     <ul class="misslist">${unseen}</ul>
     <p class="caption">This is not recall against ground truth: there is none for an arbitrary tree. It is the full-context arm's own answer, citation-checked, used as the reference set, so a location that arm missed is invisible here. <code>--gold &lt;file&gt;</code> scores both arms against a real key; <code>--dry-run</code> indexes the tree and prints the plan without calling the model.</p>
@@ -250,10 +250,10 @@ function metricsTable(views: CaseView[]): string {
       </tr>`
     })
     .join('')
-  return `<table class="metrics">
+  return `<div class="table-wrap"><table class="metrics">
     <thead><tr><th scope="col">Case</th><th scope="col">Precision<br><span class="sub">full / retrieval</span></th><th scope="col">Evidence completeness<br><span class="sub">full / retrieval</span></th><th scope="col">Citation validity<br><span class="sub">full / retrieval</span></th><th scope="col">Prompt tokens<br><span class="sub">full / retrieval</span></th></tr></thead>
     <tbody>${rows}</tbody>
-  </table>`
+  </table></div>`
 }
 
 export function render(manifest: Manifest, results: Results, demo: RepoDemo | null = null): string {
@@ -287,7 +287,7 @@ export function render(manifest: Manifest, results: Results, demo: RepoDemo | nu
   :root { --ink:#101418; --ink2:#4a5560; --line:#dfe3e8; --bg:#fbfbf9; --win:#e8f6ec; --winink:#1c6b3a; --warn:#fdecec; --warnink:#98231f; --accent:#1b4b8f; }
   * { box-sizing: border-box; }
   body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
-  .wrap { max-width: 1080px; margin: 0 auto; padding: 40px 24px 80px; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 40px 24px 80px; overflow-wrap:anywhere; }
   header.top { border-bottom:2px solid var(--ink); padding-bottom:18px; margin-bottom:28px; }
   .brand { display:flex; align-items:baseline; gap:14px; flex-wrap:wrap; }
   h1 { font-size:34px; margin:0; letter-spacing:-0.5px; }
@@ -302,7 +302,8 @@ export function render(manifest: Manifest, results: Results, demo: RepoDemo | nu
   h2 { font-size:20px; margin:38px 0 10px; letter-spacing:-0.2px; }
   h4 { font-size:13px; text-transform:uppercase; letter-spacing:0.06em; color:var(--ink2); margin:18px 0 6px; }
   .lead { color:var(--ink2); margin:6px 0 14px; }
-  table { width:100%; border-collapse:collapse; background:#fff; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+  .table-wrap { overflow-x:auto; overflow-wrap:normal; }
+  table { width:100%; min-width:560px; border-collapse:collapse; background:#fff; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
   th, td { text-align:left; padding:10px 12px; border-bottom:1px solid var(--line); vertical-align:top; font-size:14px; }
   thead th { background:#f4f5f2; font-size:12px; text-transform:uppercase; letter-spacing:0.05em; color:var(--ink2); }
   tbody tr:last-child td, tbody tr:last-child th { border-bottom:none; }
@@ -326,6 +327,7 @@ export function render(manifest: Manifest, results: Results, demo: RepoDemo | nu
   table.gold td.c { text-align:center; font-size:15px; }
   .role { color:var(--ink2); font-size:12.5px; }
   .answers { display:grid; grid-template-columns: 1fr 1fr; gap:20px; }
+  .answers > div { min-width:0; }
   @media (max-width: 760px) { .answers { grid-template-columns: 1fr; } .misslist { columns: 1; } }
   .ans { font-size:13.5px; color:var(--ink); margin:0 0 8px; }
   ul.items { list-style:none; padding:0; margin:0; font-size:12.5px; }
