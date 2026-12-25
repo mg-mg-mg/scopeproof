@@ -9,14 +9,16 @@
 
 import { describe, expect, it } from 'bun:test'
 import { existsSync, readFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { loadCorpus } from '../src/corpus.ts'
 import { isRepoMode, defaultSpecs, parseArgs } from '../src/run.ts'
 import { parseAnswer, resolveCase, score } from '../src/score.ts'
 import type { CaseDef, Manifest, Results } from '../src/types.ts'
 
-const cases = (JSON.parse(readFileSync('fixtures/cases.json', 'utf8')) as { cases: CaseDef[] }).cases
-const results = JSON.parse(readFileSync('results/results.json', 'utf8')) as Results
-const manifest = JSON.parse(readFileSync('results/manifest.json', 'utf8')) as Manifest
+const PROJECT_ROOT = resolve(import.meta.dir, '..')
+const cases = (JSON.parse(readFileSync(join(PROJECT_ROOT, 'fixtures/cases.json'), 'utf8')) as { cases: CaseDef[] }).cases
+const results = JSON.parse(readFileSync(join(PROJECT_ROOT, 'results/results.json'), 'utf8')) as Results
+const manifest = JSON.parse(readFileSync(join(PROJECT_ROOT, 'results/manifest.json'), 'utf8')) as Manifest
 
 describe('published benchmark integrity', () => {
   it('keeps the eight published cases, their order and their anchors', () => {
@@ -103,7 +105,7 @@ describe('published benchmark integrity', () => {
   })
 
   it('recomputes the generic demo from its stored answers and spans', () => {
-    const demo = JSON.parse(readFileSync('docs/repo-demo.json', 'utf8')) as {
+    const demo = JSON.parse(readFileSync(join(PROJECT_ROOT, 'docs/repo-demo.json'), 'utf8')) as {
       head: string
       files: number
       chars: number

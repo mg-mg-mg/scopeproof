@@ -9,11 +9,13 @@
 
 import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
-import { join, relative, sep } from 'node:path'
+import { join, relative, resolve, sep } from 'node:path'
 import type { CorpusId, Source } from './types.ts'
 
-export const CONTROLLED_DIR = 'fixtures/controlled'
-export const CONTROLLED_LOCK = 'fixtures/controlled.lock.json'
+// 2026-12-26: 테스트가 저장소 루트에서 실행돼도 같은 파일을 찾도록 이 파일 위치 기준 절대 경로로 푼다.
+const PROJECT_ROOT = resolve(import.meta.dir, '..')
+export const CONTROLLED_DIR = join(PROJECT_ROOT, 'fixtures/controlled')
+export const CONTROLLED_LOCK = join(PROJECT_ROOT, 'fixtures/controlled.lock.json')
 export const HONO_REPO = 'honojs/hono'
 export const HONO_COMMIT = 'aa9467bcdbb4fc82e2b94c12d6d7cf2692c432d6'
 export const HONO_FILE_COUNT = 385

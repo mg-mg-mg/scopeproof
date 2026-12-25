@@ -6,13 +6,14 @@
 import { describe, expect, it } from 'bun:test'
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { agreementOf, assertSafeOut, coverageOf, parseRepoArgs, readGold, realCommand, spanCovers } from '../src/compare.ts'
 import { hasGitAncestor, isRemote, loadRepo, redactUrl, repoSlug } from '../src/repo.ts'
 import { resolveGold } from '../src/score.ts'
 import type { Answer, GoldItem, Span } from '../src/types.ts'
 
-const CONTROLLED = 'fixtures/controlled'
+const PROJECT_ROOT = resolve(import.meta.dir, '..')
+const CONTROLLED = join(PROJECT_ROOT, 'fixtures', 'controlled')
 
 describe('generic repository loading', () => {
   const loaded = loadRepo(CONTROLLED)
@@ -213,7 +214,7 @@ describe('generic CLI', () => {
   })
 
   it('detects a git checkout from a subdirectory', () => {
-    expect(hasGitAncestor('fixtures/controlled')).toBe(true)
+    expect(hasGitAncestor(CONTROLLED)).toBe(true)
     expect(hasGitAncestor('/')).toBe(false)
   })
 
@@ -256,8 +257,8 @@ describe('output isolation', () => {
   it('protects this project even when another tree is being analysed', () => {
     // --repo points at a subdirectory; --out results is relative to the cwd, which is
     // this project. The analysed root alone must not be the only protection.
-    expect(() => assertSafeOut('results', ['/some/other/repo'])).toThrow(/may not write into results/)
-    expect(() => assertSafeOut('report/index.html', ['/some/other/repo'])).toThrow(/may not write into report/)
+    expect(() => assertSafeOut(join(PROJECT_ROOT, 'results'), ['/some/other/repo'])).toThrow(/may not write into results/)
+    expect(() => assertSafeOut(join(PROJECT_ROOT, 'report', 'index.html'), ['/some/other/repo'])).toThrow(/may not write into report/)
   })
 
   it('resolves symlinked paths before deciding', () => {
